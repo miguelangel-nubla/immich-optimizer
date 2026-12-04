@@ -514,6 +514,10 @@ func (s *Service) pass(ctx context.Context, me string, rt *runTags, assets []ent
 	s.forEach(len(candidates), stopped, func(i int) {
 		c := candidates[i]
 		t := &tally{conv: s.converter(rt.convert[c.asset.ID])}
+		if err := s.stillTagged(ctx, rt, c.asset.ID); err != nil {
+			outcome(c.asset, t, err)
+			return
+		}
 		outcome(c.asset, t, s.work(ctx, c.asset, c.items, t))
 	})
 	// 5. The tags of what was acted on are settled.
@@ -535,6 +539,28 @@ func (s *Service) pass(ctx context.Context, me string, rt *runTags, assets []ent
 	s.infof("Library: pass finished: %d seen, %d replaced, %d kept, %d second copies trashed, %d skipped, %d failed (%d -> %d bytes)",
 		sum.Seen, sum.Replaced, sum.Kept, sum.SecondCopies, sum.Skipped, sum.Failed, sum.BytesBefore, sum.BytesAfter)
 	return sum, ctx.Err()
+}
+
+// stillTagged checks, on the asset as Immich has it now, that it carries a
+// convert tag. Which assets to convert comes from Immich's search for the
+// tags, and that alone is not trusted with replacing a photo: an Immich that
+// does not understand the search answers with assets that are not tagged.
+func (s *Service) stillTagged(ctx context.Context, rt *runTags, id string) error {
+	a, err := s.base.GetAsset(ctx, id)
+	if err != nil {
+		return fmt.Errorf("reading asset: %w", err)
+	}
+	for _, t := range a.TagIDs {
+		for v, tid := range rt.ids {
+			if tid == t && (v == TagConvert || strings.HasPrefix(v, TagConvert+"/")) {
+				return nil
+			}
+		}
+	}
+	if s.log != nil {
+		s.log.Warnf("Library: Immich's search for %s returned %s (%s), which is not tagged; not converting it", TagConvert, a.OriginalFileName, id)
+	}
+	return skip("it is not tagged %s", TagConvert)
 }
 
 // forEach runs fn(i) for i in [0,n) with the configured concurrency. stop is

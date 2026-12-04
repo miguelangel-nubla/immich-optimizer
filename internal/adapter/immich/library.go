@@ -16,6 +16,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miguelangel-nubla/immich-optimizer/internal/adapter/httpclient"
@@ -31,6 +32,80 @@ type LibraryClient struct {
 	hc      *http.Client
 	// PageSize is the number of assets per page of a search.
 	PageSize int
+
+	// versionMu guards versionOK: Immich's version is checked once, before
+	// the first search.
+	versionMu sync.Mutex
+	versionOK bool
+}
+
+// minImmich is the oldest Immich whose asset search library mode can use:
+// the filter and the cursor of /search/metadata came in 3.2. An older Immich
+// drops both without an error and answers with the first page of the whole
+// library, which would look like a complete answer.
+var minImmich = [2]int{3, 2}
+
+// checkVersion refuses an Immich older than minImmich. A failed request is
+// not remembered, so the next search asks again.
+func (c *LibraryClient) checkVersion(ctx context.Context) error {
+	c.versionMu.Lock()
+	defer c.versionMu.Unlock()
+	if c.versionOK {
+		return nil
+	}
+	var v struct {
+		Major int `json:"major"`
+		Minor int `json:"minor"`
+		Patch int `json:"patch"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/server/version", nil, &v); err != nil {
+		return fmt.Errorf("reading Immich's version: %w", err)
+	}
+	if v.Major < minImmich[0] || (v.Major == minImmich[0] && v.Minor < minImmich[1]) {
+		return fmt.Errorf("immich %d.%d.%d is too old for library mode: it needs Immich %d.%d or later",
+			v.Major, v.Minor, v.Patch, minImmich[0], minImmich[1])
+	}
+	c.versionOK = true
+	return nil
+}
+
+// searchAll pages through /search/metadata with the given body and returns
+// every item. It fails rather than return part of the answer: a reply
+// without nextCursor (null at the last page) comes from an Immich that did
+// not understand the search.
+func searchAll[T any](ctx context.Context, c *LibraryClient, body map[string]any) ([]T, error) {
+	if err := c.checkVersion(ctx); err != nil {
+		return nil, err
+	}
+	var all []T
+	cursor := ""
+	for {
+		var out struct {
+			Assets struct {
+				Items      []T             `json:"items"`
+				NextCursor json.RawMessage `json:"nextCursor"`
+			} `json:"assets"`
+		}
+		if cursor != "" {
+			body["cursor"] = cursor
+		}
+		if err := c.call(ctx, http.MethodPost, "/search/metadata", body, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.Assets.Items...)
+		raw := out.Assets.NextCursor
+		if len(raw) == 0 {
+			return nil, fmt.Errorf("immich's asset search answered without nextCursor: it did not understand the search (Immich %d.%d or later is needed)", minImmich[0], minImmich[1])
+		}
+		var next *string
+		if err := json.Unmarshal(raw, &next); err != nil {
+			return nil, fmt.Errorf("immich's asset search: reading nextCursor: %w", err)
+		}
+		if next == nil || *next == "" || len(out.Assets.Items) == 0 {
+			return all, nil
+		}
+		cursor = *next
+	}
 }
 
 var _ port.LibraryAPI = (*LibraryClient)(nil)
@@ -236,35 +311,21 @@ func (c *LibraryClient) AssetsCreatedSince(ctx context.Context, since time.Time)
 	if !since.IsZero() {
 		filter["createdAt"] = map[string]any{"gte": since.UTC().Format("2006-01-02T15:04:05.000Z")}
 	}
-	var assets []entity.LibraryAsset
-	cursor := ""
-	for {
-		var out struct {
-			Assets struct {
-				Items      []assetDTO `json:"items"`
-				NextCursor *string    `json:"nextCursor"`
-			} `json:"assets"`
-		}
-		body := map[string]any{"filter": filter, "size": c.PageSize, "withExif": true,
-			"orderBy": map[string]string{"field": "fileCreatedAt", "direction": "asc"}}
-		if cursor != "" {
-			body["cursor"] = cursor
-		}
-		if err := c.call(ctx, http.MethodPost, "/search/metadata", body, &out); err != nil {
+	body := map[string]any{"filter": filter, "size": c.PageSize, "withExif": true,
+		"orderBy": map[string]string{"field": "fileCreatedAt", "direction": "asc"}}
+	dtos, err := searchAll[assetDTO](ctx, c, body)
+	if err != nil {
+		return nil, err
+	}
+	assets := make([]entity.LibraryAsset, 0, len(dtos))
+	for i := range dtos {
+		a, err := dtos[i].toEntity()
+		if err != nil {
 			return nil, err
 		}
-		for i := range out.Assets.Items {
-			a, err := out.Assets.Items[i].toEntity()
-			if err != nil {
-				return nil, err
-			}
-			assets = append(assets, a)
-		}
-		if out.Assets.NextCursor == nil || *out.Assets.NextCursor == "" || len(out.Assets.Items) == 0 {
-			return assets, nil
-		}
-		cursor = *out.Assets.NextCursor
+		assets = append(assets, a)
 	}
+	return assets, nil
 }
 
 type tagDTO struct {
@@ -302,33 +363,19 @@ func (c *LibraryClient) TaggedAssetIDs(ctx context.Context, tagID string) ([]str
 		"tagIds":     map[string]any{"any": []string{tagID}},
 		"visibility": map[string]any{"in": []string{"timeline", "archive"}},
 	}
-	var ids []string
-	cursor := ""
-	for {
-		var out struct {
-			Assets struct {
-				Items []struct {
-					ID string `json:"id"`
-				} `json:"items"`
-				NextCursor *string `json:"nextCursor"`
-			} `json:"assets"`
-		}
-		body := map[string]any{"filter": filter, "size": c.PageSize,
-			"orderBy": map[string]string{"field": "fileCreatedAt", "direction": "asc"}}
-		if cursor != "" {
-			body["cursor"] = cursor
-		}
-		if err := c.call(ctx, http.MethodPost, "/search/metadata", body, &out); err != nil {
-			return nil, err
-		}
-		for _, it := range out.Assets.Items {
-			ids = append(ids, it.ID)
-		}
-		if out.Assets.NextCursor == nil || *out.Assets.NextCursor == "" || len(out.Assets.Items) == 0 {
-			return ids, nil
-		}
-		cursor = *out.Assets.NextCursor
+	body := map[string]any{"filter": filter, "size": c.PageSize,
+		"orderBy": map[string]string{"field": "fileCreatedAt", "direction": "asc"}}
+	items, err := searchAll[struct {
+		ID string `json:"id"`
+	}](ctx, c, body)
+	if err != nil {
+		return nil, err
 	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids, nil
 }
 
 func (c *LibraryClient) DeleteTag(ctx context.Context, tagID string) error {

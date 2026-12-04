@@ -27,6 +27,25 @@ func (h *harness) convertedFrom(old *fakeAsset) *fakeAsset {
 	return nil
 }
 
+// An Immich that ignores the tag in the search returns assets that are not
+// tagged: none of them is converted, only the one that is.
+func TestSearchThatIgnoresTheTagConvertsNothingUntagged(t *testing.T) {
+	h := tagged(t)
+	h.im.searchIgnoresTags = true
+	a := h.im.add("IMG_1.jpg", photo(1))
+	b := h.im.add("IMG_2.jpg", photo(2))
+	h.im.tag(a, TagConvert)
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	if b.IsTrashed || h.convertedFrom(b) != nil {
+		t.Error("an asset that is not tagged was converted")
+	}
+	if a.IsTrashed != true || h.convertedFrom(a) == nil {
+		t.Error("the tagged asset was not converted")
+	}
+}
+
 func TestOnlyTaggedAssetsAreConverted(t *testing.T) {
 	h := tagged(t)
 	in := h.im.add("IMG_1.jpg", photo(1))

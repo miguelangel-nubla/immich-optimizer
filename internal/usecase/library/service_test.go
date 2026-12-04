@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -53,6 +54,9 @@ type fakeImmich struct {
 	// count as tagged "convert", as the tests written before tags expect.
 	tags       map[string]string
 	convertAll bool
+	// searchIgnoresTags makes the search for "convert" find every live asset,
+	// as an Immich older than 3.2 does.
+	searchIgnoresTags bool
 	// tagCalls records tag changes, apart from calls.
 	tagCalls []string
 	// lists counts full listings of the library (since zero); sinceCalls
@@ -201,7 +205,7 @@ func (f *fakeImmich) TaggedAssetIDs(_ context.Context, tagID string) ([]string, 
 		if a.deleted || a.IsTrashed || (a.Visibility != "timeline" && a.Visibility != "archive") {
 			continue
 		}
-		has := f.convertAll && tagID == f.tags[TagConvert]
+		has := (f.searchIgnoresTags && tagID == f.tags[TagConvert]) || (f.convertAll && tagID == f.tags[TagConvert])
 		for _, t := range a.TagIDs {
 			// Like Immich, a tag also finds the assets of its child tags.
 			has = has || t == tagID || strings.HasPrefix(f.valueOf(t), f.valueOf(tagID)+"/")
@@ -308,6 +312,9 @@ func (f *fakeImmich) GetAsset(_ context.Context, id string) (*entity.LibraryAsse
 	}
 	c := a.LibraryAsset
 	c.TagIDs = append([]string(nil), a.TagIDs...)
+	if id := f.tags[TagConvert]; f.convertAll && id != "" && !slices.Contains(c.TagIDs, id) {
+		c.TagIDs = append(c.TagIDs, id)
+	}
 	c.PersonIDs = nil
 	for _, face := range a.faces {
 		c.PersonIDs = append(c.PersonIDs, face.PersonID)
