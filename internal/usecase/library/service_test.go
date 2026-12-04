@@ -1678,3 +1678,23 @@ func TestChangesAroundTheOriginalDuringTheSwapStopIt(t *testing.T) {
 		})
 	}
 }
+
+// What the listing showed is checked again on the asset as Immich has it
+// just before it is replaced: an asset that is no longer the user's own, or
+// has moved into an external library, is left alone.
+func TestReplaceChecksTheAssetAsItIsNow(t *testing.T) {
+	for name, change := range map[string]func(a *fakeAsset){
+		"owner":   func(a *fakeAsset) { a.OwnerID = "someone-else" },
+		"library": func(a *fakeAsset) { a.LibraryID = "lib-1" },
+		"hidden":  func(a *fakeAsset) { a.Visibility = "hidden" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			a := h.im.add("IMG_1.jpg", photo(1))
+			h.im.afterList = func() { change(a) }
+			if sum, err := h.run(); err != nil || sum.Replaced != 0 || a.IsTrashed {
+				t.Fatalf("%+v, %v, trashed %v", sum, err, a.IsTrashed)
+			}
+		})
+	}
+}

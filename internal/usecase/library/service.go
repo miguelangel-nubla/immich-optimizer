@@ -741,11 +741,13 @@ func (s *Service) work(ctx context.Context, listed entity.LibraryAsset, items []
 	if err != nil {
 		return fmt.Errorf("reading asset: %w", err)
 	}
+	// Checked again on the asset as Immich has it now, not only on the
+	// listing: what is replaced must be the user's own, in their library.
+	if err := basicChecks(s.me, *old); err != nil {
+		return err
+	}
 	if !old.Ready {
 		return later("Immich has not finished reading it yet")
-	}
-	if old.IsTrashed {
-		return later("it is in the trash")
 	}
 	albums, err := s.api.Albums(ctx, old.ID)
 	if err != nil {
