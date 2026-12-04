@@ -2,7 +2,9 @@
 
 What changes for someone who runs the optimizer: behaviour, settings, files. The release notes on GitHub list every commit as well.
 
-## Unreleased
+## 0.4.3 (2026-12-04)
+
+Safety fixes for library mode. **Library mode now needs Immich 3.2 or later**; nothing else to change when upgrading from 0.4.2.
 
 - **Library mode needs Immich 3.2 or later, and refuses an older one at startup.** Immich 3.0 and 3.1 ignore the tag and the paging in the asset search library mode uses, without an error: the search for tagged photos answered with the first 250 photos of the library, tagged or not, and the one-time read of the whole library stopped after those 250. Library mode now reads Immich's version before its first search and stops with an error naming both versions. An answer from the search that does not page the way Immich 3.2 does is also refused, rather than taken as the whole answer.
 - **A photo is converted only if it has a convert tag when its turn comes, and still has it when the conversion is done.** Library mode reads it from Immich just before converting it, and again before it writes anything to Immich (the converted copy, or the record that the photo is kept as it is): a tag removed while the photo was being converted stops it. A photo the search for the tag returned without it being tagged is skipped with a warning. With Immich 3.0 or 3.1, untagged photos could be replaced this way. Each such replacement is in the [audit log](docs/audit-log.md), and the original is in Immich's trash until the trash is emptied.
