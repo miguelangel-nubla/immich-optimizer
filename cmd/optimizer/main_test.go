@@ -696,7 +696,8 @@ func TestLoadTasksRejectsUnknownPlaceholder(t *testing.T) {
 func TestLibraryModeConfig(t *testing.T) {
 	base := []string{"-mode", "library", "-immich_url", "http://immich:2283", "-undone_dir", t.TempDir(), "-tasks_file", "../../config/lossless/tasks.yaml"}
 
-	// Dry run is the default: a first start must never change a library.
+	// Nothing but an API key is needed: what is converted is chosen with
+	// tags in Immich.
 	cfg, err := parseConfig(append(base, "-immich_api_key", "0123456789abcdef"))
 	if err != nil {
 		t.Fatal(err)

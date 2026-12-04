@@ -102,7 +102,8 @@ func (x *logIndex) add(line []byte) {
 		return
 	}
 	var e Entry
-	if json.Unmarshal(line, &e) != nil || e.User != "" && x.user != "" && e.User != x.user {
+	// A dry run, which earlier versions had, changed nothing.
+	if json.Unmarshal(line, &e) != nil || e.DryRun || e.User != "" && x.user != "" && e.User != x.user {
 		return
 	}
 	sha := strings.ToLower(e.OriginalSHA1)

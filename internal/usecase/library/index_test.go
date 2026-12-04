@@ -147,3 +147,21 @@ func TestLogIndexForgetsLookedForUploads(t *testing.T) {
 		t.Errorf("after looking: %v since %v; want only the recent one", sums, since)
 	}
 }
+
+// Entries of a dry run, which versions before 0.4.0 had, changed nothing and
+// are not gone by.
+func TestLogIndexIgnoresDryRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	x := newLogIndex(path, "")
+	writeLog(t, path, `{"source":"library","event":"converted","asset":"o1","converted_sha1":"dddd","dry_run":true}
+{"source":"library","event":"replaced","asset":"o1","new_asset":"n1","original_sha1":"cccc","dry_run":true}`)
+	if err := x.refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if x.isKnown() || x.hasOriginals() {
+		t.Errorf("known %v, originals %v", x.isKnown(), x.hasOriginals())
+	}
+	if sums, _ := x.uploadingSince(); len(sums) != 0 {
+		t.Errorf("uploading %v", sums)
+	}
+}

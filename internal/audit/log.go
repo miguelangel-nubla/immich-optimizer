@@ -46,7 +46,9 @@ type Entry struct {
 	// Undone is the undone folder a failed input was saved to.
 	Undone  string `json:"undone,omitempty"`
 	Summary any    `json:"summary,omitempty"`
-	DryRun  bool   `json:"dry_run,omitempty"`
+	// DryRun marks an entry of a dry run, which library mode had before
+	// 0.4.0: nothing it records happened. Only read, never written.
+	DryRun bool `json:"dry_run,omitempty"`
 }
 
 // Log appends entries to the audit log file.
