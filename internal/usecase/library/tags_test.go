@@ -515,3 +515,27 @@ func TestLateSidecarConvertTagIsRemovedFromTheCopy(t *testing.T) {
 		t.Errorf("second run converted again: %+v, %v", sum, err)
 	}
 }
+
+// A tag removed while the asset is being converted stops it before anything
+// is written to Immich: no copy is uploaded and no "kept" record written.
+func TestTagRemovedDuringTheConversionStopsIt(t *testing.T) {
+	for name, noGain := range map[string]bool{"smaller": false, "not smaller": true} {
+		t.Run(name, func(t *testing.T) {
+			h := tagged(t)
+			h.conv.noGain = noGain
+			a := h.im.add("IMG_1.jpg", photo(1))
+			h.im.tag(a, TagConvert)
+			h.conv.during = func() {
+				h.im.mu.Lock()
+				a.TagIDs = nil
+				h.im.mu.Unlock()
+			}
+			if sum, err := h.run(); err != nil || sum.Replaced != 0 || sum.Kept != 0 {
+				t.Fatalf("%+v, %v", sum, err)
+			}
+			if a.IsTrashed || len(h.im.order) != 1 || h.marker(a.ID) != nil {
+				t.Errorf("trashed %v, assets %d, marker %+v", a.IsTrashed, len(h.im.order), h.marker(a.ID))
+			}
+		})
+	}
+}

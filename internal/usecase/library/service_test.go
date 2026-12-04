@@ -652,10 +652,15 @@ type fakeConv struct {
 	verifyErr  error
 	motion     string
 	verified   int
-	mu         sync.Mutex
+	// during runs while a file is converted.
+	during func()
+	mu     sync.Mutex
 }
 
 func (c *fakeConv) Convert(_ context.Context, in entity.ConvertInput) (*entity.ConvertResult, error) {
+	if c.during != nil {
+		c.during()
+	}
 	if c.convertErr != nil {
 		return nil, c.convertErr
 	}
