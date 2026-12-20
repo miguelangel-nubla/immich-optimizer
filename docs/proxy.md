@@ -25,6 +25,8 @@ services:
 
 Point your clients at the optimizer instead of Immich. If Immich sits behind your own reverse proxy (nginx, Traefik, Caddy), point that proxy at the optimizer.
 
+A reverse proxy in front of the optimizer that serves the web app over plain `http://` has to pass on the `Host` the browser sent, port included (in nginx: `proxy_set_header Host $http_host;`). Immich 4 refuses requests of the web app that look as if they came from another site, and without HTTPS the optimizer can tell only by that `Host` that they did not: searches, edits and uploads would get `403 Cross-origin request blocked`. Over HTTPS nothing is needed.
+
 - **No API key is needed.** Each client's own credentials are forwarded, so it works for every user.
 - Settings: [Proxy mode](configuration.md#proxy-mode).
 

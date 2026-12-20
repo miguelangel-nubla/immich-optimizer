@@ -2,6 +2,10 @@
 
 What changes for someone who runs the optimizer: behaviour, settings, files. The release notes on GitHub list every commit as well.
 
+## Unreleased
+
+- **The web app works with Immich 4 when it is opened through the proxy over plain `http://`.** Searches, edits and uploads got `403 Cross-origin request blocked`: Immich 4 refuses requests that look as if they came from another site, and the proxy made them look so. A reverse proxy in front of the optimizer over plain HTTP has to pass on the browser's `Host`, port included ([Proxy mode](docs/proxy.md)). The mobile app, API keys and HTTPS were not affected. (#20, thanks @Serraniel)
+
 ## 0.4.3 (2026-12-04)
 
 Safety fixes for library mode. **Library mode now needs Immich 3.2 or later**; nothing else to change when upgrading from 0.4.2.
