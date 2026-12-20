@@ -2,9 +2,12 @@
 
 What changes for someone who runs the optimizer: behaviour, settings, files. The release notes on GitHub list every commit as well.
 
-## Unreleased
+## 0.4.4 (2026-12-21)
+
+A fix for the web app with Immich 4 over plain HTTP. Nothing to change when upgrading from 0.4.3, unless a reverse proxy sits in front of the optimizer over plain HTTP (below).
 
 - **The web app works with Immich 4 when it is opened through the proxy over plain `http://`.** Searches, edits and uploads got `403 Cross-origin request blocked`: Immich 4 refuses requests that look as if they came from another site, and the proxy made them look so. A reverse proxy in front of the optimizer over plain HTTP has to pass on the browser's `Host`, port included ([Proxy mode](docs/proxy.md)). The mobile app, API keys and HTTPS were not affected. (#20, thanks @Serraniel)
+- The release image is built with Go 1.26.12, for the security fixes in its standard library, and comes with a signed build provenance attestation that `gh attestation verify` or `cosign` can check.
 
 ## 0.4.3 (2026-12-04)
 
