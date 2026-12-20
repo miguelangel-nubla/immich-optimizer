@@ -268,6 +268,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	markSameOrigin(r)
 	if s.serveAppSync(w, r) {
 		return
 	}
