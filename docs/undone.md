@@ -16,7 +16,7 @@ Each save is also recorded in the [audit log](audit-log.md).
 **What the sender sees**
 
 - **Proxy mode:** the client gets an error (`415` when no task handles the type, `502` when the conversion failed) and still has its file. The mobile app tries again by itself each time it looks for things to back up. A failed upload *to Immich* (network trouble, an Immich error) is not saved here: the client still has the file and retries, so saving would only pile up copies.
-- **Watcher mode:** the file leaves the watch folder only once it has been uploaded or saved here. If saving fails too, for example because the disk is full, it stays in the watch folder.
+- **Watcher mode:** the file leaves the watch folder only once it has been uploaded or saved here. If saving fails too, for example because the disk is full, it stays in the watch folder and is [tried again](watcher.md#what-happens-to-a-file).
 
 ## What to do with a file
 

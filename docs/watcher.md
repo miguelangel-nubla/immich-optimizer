@@ -41,7 +41,8 @@ Files are handled as described in [Tasks](tasks.md#how-a-file-is-handled). Each 
 
 - **Dates**: the asset's file dates sent to Immich are those of the original file in the watch folder, not of the converted output. Photos without a date in their metadata land on the right day as long as the sync tool preserved the file's modification time.
 - **After a successful upload the source file is deleted** from the watch folder. Use a one-way sync into it.
-- **A file that cannot be converted or uploaded** is moved to the [undone folder](undone.md). If that fails too (for example the disk is full), it stays in the watch folder.
+- **A file that cannot be converted or uploaded** is moved to the [undone folder](undone.md).
+- **A file that can be neither delivered nor saved stays in the watch folder and is tried again**: when the undone folder or the [audit log](audit-log.md) cannot be written, for example because the disk is full. The first new try comes after a minute, the next after two, then four, and so on up to once an hour, until it works. Nothing needs to be restarted.
 
 ## Importing a folder of files
 

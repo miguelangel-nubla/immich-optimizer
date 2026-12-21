@@ -48,7 +48,7 @@ The optimizer writes a `started` line when it starts, and refuses to start if it
 If a later write fails (a full disk, a lost mount), nothing new is converted or uploaded until the log can be written again:
 
 - the proxy answers `503`, so clients retry;
-- the watcher leaves files in the watch folder;
+- the watcher leaves files in the watch folder, and [tries them again](watcher.md#what-happens-to-a-file);
 - library mode stops its run.
 
 It recovers by itself, and marks the gap with an `audit_recovered` line.

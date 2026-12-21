@@ -8,9 +8,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/miguelangel-nubla/immich-optimizer/internal/audit"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
@@ -34,11 +36,15 @@ type Service struct {
 	// backlog does not start one handler per file at once.
 	handlers   chan struct{}
 	processing sync.Map
-	stopChan   chan struct{}
-	stopOnce   sync.Once
-	ctx        context.Context
-	cancel     context.CancelCauseFunc
-	wg         sync.WaitGroup
+	// retries are the files kept in the watch directory because they could
+	// be neither delivered nor saved, by path: they are tried again.
+	retryMu  sync.Mutex
+	retries  map[string]*retryState
+	stopChan chan struct{}
+	stopOnce sync.Once
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
+	wg       sync.WaitGroup
 }
 
 func NewService(
@@ -65,6 +71,7 @@ func NewService(
 		audit:     auditLog,
 		semaphore: make(chan struct{}, maxConcurrent),
 		handlers:  make(chan struct{}, maxConcurrent*4+64),
+		retries:   map[string]*retryState{},
 		stopChan:  make(chan struct{}),
 		ctx:       ctx,
 		cancel:    cancel,
@@ -72,8 +79,9 @@ func NewService(
 }
 
 func (s *Service) Start() {
-	s.wg.Add(1)
+	s.wg.Add(2)
 	go s.consumeEvents()
+	go s.retryLoop()
 }
 
 // Drain stops accepting events and waits for in-flight files until ctx is done.
@@ -120,17 +128,99 @@ func (s *Service) consumeEvents() {
 			if !ok {
 				return
 			}
-			select {
-			case s.handlers <- struct{}{}:
-			case <-s.stopChan:
+			if !s.dispatch(event) {
 				return
 			}
-			s.wg.Add(1)
-			go func(e entity.FileEvent) {
-				defer s.wg.Done()
-				defer func() { <-s.handlers }()
-				s.handleEvent(s.ctx, e)
-			}(event)
+		}
+	}
+}
+
+// dispatch starts a handler for the event once there is a place for one. It
+// reports false when the service is stopping instead.
+func (s *Service) dispatch(event entity.FileEvent) bool {
+	select {
+	case s.handlers <- struct{}{}:
+	case <-s.stopChan:
+		return false
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() { <-s.handlers }()
+		s.handleEvent(s.ctx, event)
+	}()
+	return true
+}
+
+// A file that could be neither delivered nor saved stays in the watch
+// directory, and nothing announces it again: the watcher only speaks of a
+// file when it is written. So it is tried again: after retryFirst, then
+// after twice as long each time, up to retryMax. What kept it is usually
+// one thing for all files (the audit log or the undone folder cannot be
+// written, the disk is full), and the growing wait keeps a long outage
+// from being a flood of attempts.
+var (
+	retryFirst = time.Minute
+	retryMax   = time.Hour
+	// retryTick is how often the kept files are looked at for one that is
+	// due.
+	retryTick = 10 * time.Second
+)
+
+// retryState is a kept file's place in that schedule.
+type retryState struct {
+	wait time.Duration
+	due  time.Time
+}
+
+// retryLater schedules the next try of a kept file.
+func (s *Service) retryLater(path string) {
+	s.retryMu.Lock()
+	wait := retryFirst
+	if st := s.retries[path]; st != nil {
+		wait = min(st.wait*2, retryMax)
+	}
+	s.retries[path] = &retryState{wait: wait, due: time.Now().Add(wait)}
+	s.retryMu.Unlock()
+	s.logger.Printf("%s is tried again in %s", path, wait)
+}
+
+func (s *Service) forgetRetry(path string) {
+	s.retryMu.Lock()
+	delete(s.retries, path)
+	s.retryMu.Unlock()
+}
+
+// retryLoop hands the kept files that are due back to the handlers, like
+// events of the watcher.
+func (s *Service) retryLoop() {
+	defer s.wg.Done()
+	ticker := time.NewTicker(retryTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopChan:
+			return
+		case <-ticker.C:
+		}
+		now := time.Now()
+		var due []string
+		s.retryMu.Lock()
+		for path, st := range s.retries {
+			if now.Before(st.due) {
+				continue
+			}
+			// Should this try end without a word (the file is being
+			// handled already), the next one comes after the same wait.
+			st.due = now.Add(st.wait)
+			due = append(due, path)
+		}
+		s.retryMu.Unlock()
+		sort.Strings(due)
+		for _, path := range due {
+			if !s.dispatch(entity.FileEvent{Path: path, Timestamp: now}) {
+				return
+			}
 		}
 	}
 }
@@ -154,7 +244,12 @@ func (s *Service) handleEvent(ctx context.Context, event entity.FileEvent) {
 
 	for {
 		st.again.Store(false)
-		if !s.processFile(ctx, path) {
+		switch s.processFile(ctx, path) {
+		case kept:
+			s.retryLater(path)
+			return
+		case settled:
+			s.forgetRetry(path)
 			return
 		}
 		// The file was written to while it was handled, so it was kept. If
@@ -175,17 +270,31 @@ func (s *Service) handleEvent(ctx context.Context, event entity.FileEvent) {
 	}
 }
 
+// fileOutcome is what became of a file that was handled.
+type fileOutcome int
+
+const (
+	// settled: nothing more is to be done about the file. It was uploaded
+	// or saved to undone, is gone or ignored, or is left for the next start.
+	settled fileOutcome = iota
+	// changed: the file was written to while it was handled, so it was kept;
+	// it is handled again.
+	changed
+	// kept: the file could be neither delivered nor saved, so it was kept;
+	// it is tried again later.
+	kept
+)
+
 // processFile converts and uploads one file and removes it from the watch
-// directory. It reports true when the file was kept because it changed while
-// it was handled.
-func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
+// directory.
+func (s *Service) processFile(ctx context.Context, path string) fileOutcome {
 	if utils.IsTempFile(path) || utils.IsUndoneArtifact(path) || utils.IsIgnoredFile(path) {
-		return false
+		return settled
 	}
 	// Also skip everything inside hidden folders (.stfolder, .thumbnails...).
 	for _, dir := range strings.Split(filepath.ToSlash(s.relDir(path)), "/") {
 		if strings.HasPrefix(dir, ".") {
-			return false
+			return settled
 		}
 	}
 
@@ -195,13 +304,13 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 	case s.semaphore <- struct{}{}:
 		defer func() { <-s.semaphore }()
 	case <-ctx.Done():
-		return false
+		return settled
 	case <-s.stopChan:
-		return false
+		return settled
 	}
 	select {
 	case <-s.stopChan:
-		return false
+		return settled
 	default:
 	}
 
@@ -214,10 +323,10 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 		} else {
 			s.logger.Printf("Error getting file info for %s: %v", path, err)
 		}
-		return false
+		return settled
 	}
 	if info.IsDir() {
-		return false
+		return settled
 	}
 
 	s.logger.Printf("Processing file: %s", path)
@@ -241,8 +350,15 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 		default:
 			// Not saved anywhere: never delete the only copy.
 			s.logger.Errorf("Keeping %s in the watch directory: %v", path, err)
+			// No task handles it and such files are not saved: it stays
+			// because the settings say so, and trying again changes
+			// nothing. Anything else may pass.
+			if errors.As(err, &ce) && ce.Failure.Stage == entity.StageNoTask && ce.UndoneErr == nil {
+				return settled
+			}
+			return kept
 		}
-		return false
+		return settled
 	}
 	defer res.Release()
 
@@ -251,7 +367,7 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 	// uploaded; the file is handled again.
 	if !unchanged(path, info) {
 		s.logger.Warnf("Not uploading %s: it was written to while it was being converted; it is handled again", path)
-		return true
+		return changed
 	}
 
 	upload := entity.Upload{
@@ -266,7 +382,7 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 	if err != nil {
 		if ctx.Err() != nil {
 			s.logger.Printf("Upload of %s canceled; it stays in the watch directory: %v", path, err)
-			return false
+			return settled
 		}
 		f := entity.Failure{Stage: entity.StageUpload, Err: err}
 		rec, saveErr := s.conv.SaveUndone(in, f)
@@ -277,7 +393,7 @@ func (s *Service) processFile(ctx context.Context, path string) (changed bool) {
 		s.record(entry)
 		if saveErr != nil {
 			s.logger.Errorf("Keeping %s in the watch directory: %v", path, saveErr)
-			return false
+			return kept
 		}
 		return s.removeSource(path, info, "after saving it to undone")
 	}
@@ -325,17 +441,17 @@ func unchanged(path string, handled os.FileInfo) bool {
 // removeSource removes a handled file from the watch directory, unless it is
 // no longer the file that was handled: one that was written to or replaced
 // meanwhile has content that was never converted or uploaded, so it is kept
-// and true is returned.
-func (s *Service) removeSource(path string, handled os.FileInfo, why string) (changed bool) {
+// and changed is returned.
+func (s *Service) removeSource(path string, handled os.FileInfo, why string) fileOutcome {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return false
+		return settled
 	}
 	if !unchanged(path, handled) {
 		s.logger.Warnf("Keeping %s in the watch directory: it was written to while it was being processed", path)
-		return true
+		return changed
 	}
 	if err := s.fs.RemoveFile(path); err != nil {
 		s.logger.Printf("Error removing file %s %s: %v", path, why, err)
 	}
-	return false
+	return settled
 }
