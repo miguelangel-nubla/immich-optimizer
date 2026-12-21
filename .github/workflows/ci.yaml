@@ -9,6 +9,9 @@ on:
     branches:
       - '**'
   workflow_call:
+  # By hand, and by immich-latest.yaml on the branch of the pull request it
+  # opens: a branch pushed by a workflow starts no CI by itself.
+  workflow_dispatch:
 
 permissions:
   contents: read

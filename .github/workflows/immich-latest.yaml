@@ -7,6 +7,10 @@ name: Newest Immich
 #   - the API contract: every request the optimizer sends, checked against the
 #     newest release's own description of its API (deprecated fields too);
 #   - the end-to-end tests, with that release running.
+# When both pass and the release is newer than the pinned one, it opens a
+# pull request that moves the pin (scripts/bump-immich.sh).
+# It also runs the end-to-end tests with the oldest Immich the optimizer
+# supports, which nothing else tests.
 # A failure here means "Immich changed", not "this commit broke something".
 on:
   schedule:
@@ -80,3 +84,89 @@ jobs:
         env:
           IMMICH_VERSION: ${{ needs.version.outputs.tag }}
         run: E2E_ML=1 scripts/e2e-test.sh immich-optimizer:ci -v
+
+  # The oldest Immich the optimizer supports: minImmich in
+  # internal/adapter/immich/library.go, to be changed together with this.
+  # Only the end-to-end tests: what counts is what that Immich does, and its
+  # description of its API leaves out requests it accepts (PATCH on an asset
+  # and on a stack, before Immich 4).
+  e2e-oldest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Build image
+        run: scripts/build-image.sh immich-optimizer:ci
+
+      - name: End-to-end tests
+        env:
+          IMMICH_VERSION: v3.2.0
+        run: E2E_ML=1 scripts/e2e-test.sh immich-optimizer:ci -v
+
+  # The newest release passed and is newer than the pinned one: a pull request
+  # to dev moves the pin. Not when a release was asked for by hand.
+  #
+  # A pull request opened by a workflow does not start CI by itself, so CI is
+  # started on the branch here; its checks show on the pull request. They add
+  # what this workflow does not run: the Android app of the new release.
+  #
+  # Needs "Allow GitHub Actions to create and approve pull requests" in the
+  # repository's Actions settings.
+  bump:
+    needs: [version, contract, e2e]
+    if: inputs.immich_version == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Open a pull request that moves the pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pinned="$(scripts/bump-immich.sh current)"
+          if [ "$(printf '%s\n%s\n' "$pinned" "$TAG" | sort -V | tail -n1)" = "$pinned" ]; then
+            echo "The tests already run against Immich $pinned."
+            exit 0
+          fi
+          branch="immich-$TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "The branch $branch is already there."
+            exit 0
+          fi
+          scripts/bump-immich.sh "$TAG"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -c "$branch"
+          git commit -q -a -m "test: the tests run against Immich $TAG"
+          git push -q origin "$branch"
+          {
+            echo "Immich $TAG is out, and newer than $pinned, which the tests run against."
+            echo
+            echo "The API contract check and the end-to-end tests passed with it: $RUN_URL"
+            echo
+            echo "Made by \`scripts/bump-immich.sh $TAG\`. CI was started on this branch: the Android app of $TAG is tested there for the first time."
+          } >"$RUNNER_TEMP/body.md"
+          gh pr create --base dev --head "$branch" --title "test: the tests run against Immich $TAG" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yaml --ref "$branch"

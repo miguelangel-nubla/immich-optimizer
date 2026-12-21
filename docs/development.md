@@ -41,7 +41,9 @@ scripts/build-image.sh            # builds immich-optimizer:local from this chec
 | ... with the [Android app](#the-android-app) | `E2E_ANDROID=1` | every push |
 | ... with the [iOS app](#the-ios-app) | `E2E_IOS=1` | no: by hand, on a Mac |
 
-The weekly [Newest Immich](../.github/workflows/immich-latest.yaml) workflow runs the API contract check and the end-to-end tests against Immich's newest release, so a change in Immich shows up before users upgrade into it.
+The tests run against one Immich release, written in the repository. `scripts/bump-immich.sh vX.Y.Z` moves every place it is written in to another release, and `scripts/bump-immich.sh current` prints it.
+
+The weekly [Newest Immich](../.github/workflows/immich-latest.yaml) workflow runs the API contract check and the end-to-end tests against Immich's newest release, so a change in Immich shows up before users upgrade into it. When they pass and the release is newer, it opens a pull request made with that script. It also runs the end-to-end tests with the oldest Immich the optimizer supports (3.2.0).
 
 ### Unit tests
 
@@ -54,7 +56,7 @@ The weekly [Newest Immich](../.github/workflows/immich-latest.yaml) workflow run
 
 Runs with the unit tests. Every request the optimizer sends is checked against Immich's own description of its API, kept compact in `internal/adapter/immich/testdata/immich-api.json`: the path exists, and every query parameter and body field is one Immich knows and has not deprecated.
 
-The comment at the top of `contract_test.go` says how to update it to another Immich version.
+`scripts/bump-immich.sh` updates it to another Immich version, with the rest of what the tests run against.
 
 ### Fuzz tests
 
