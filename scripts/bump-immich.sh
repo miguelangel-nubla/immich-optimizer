@@ -11,7 +11,9 @@
 #   - scripts/android-emulator.sh and scripts/ios-simulator.sh: the apps;
 #   - docs/app-sync.md and docs/proxy.md: where the docs name the apps' version;
 #   - internal/adapter/immich/testdata/immich-api.json: the release's own
-#     description of its API, for the contract test.
+#     description of its API, for the contract test;
+#   - internal/adapter/immich/version.go: TestedVersion, the newest Immich
+#     the optimizer starts with without a warning.
 # It ends by running the contract test against the new description. When that
 # fails, Immich changed something the optimizer uses: the files are left
 # changed, to work from.
@@ -50,6 +52,13 @@ swap() {
   FROM="$from" TO="$to" perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/g' "$file"
 }
 
+# go_version vX.Y.Z: the release as internal/adapter/immich/version.go writes it.
+go_version() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"${1#v}"
+  echo "Version{Major: $major, Minor: $minor, Patch: $patch}"
+}
+
 SPEC="$(mktemp)"
 trap 'rm -f "$SPEC"' EXIT
 curl -fsSL -o "$SPEC" "https://raw.githubusercontent.com/immich-app/immich/$NEW/open-api/immich-openapi-specs.json"
@@ -59,6 +68,7 @@ swap scripts/android-emulator.sh 1 "${IMMICH_APP_VERSION:-$OLD}" "${IMMICH_APP_V
 swap scripts/ios-simulator.sh 1 "${IMMICH_APP_VERSION:-$OLD}" "${IMMICH_APP_VERSION:-$NEW}"
 swap docs/app-sync.md 1 "Immich apps ($OLD)" "Immich apps ($NEW)"
 swap docs/proxy.md 1 "Immich apps ($OLD)" "Immich apps ($NEW)"
+swap internal/adapter/immich/version.go 1 "TestedVersion = $(go_version "$OLD")" "TestedVersion = $(go_version "$NEW")"
 
 # immich-cli has its own releases: usually one with the same number, not always.
 CLI_OLD="$(sed -n 's/.*immich-cli:\([0-9.]*\)".*/\1/p' e2e/clients_test.go)"

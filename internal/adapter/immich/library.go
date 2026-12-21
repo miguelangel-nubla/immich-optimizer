@@ -39,14 +39,11 @@ type LibraryClient struct {
 	versionOK bool
 }
 
-// minImmich is the oldest Immich whose asset search library mode can use:
-// the filter and the cursor of /search/metadata came in 3.2. An older Immich
-// drops both without an error and answers with the first page of the whole
-// library, which would look like a complete answer.
-var minImmich = [2]int{3, 2}
-
-// checkVersion refuses an Immich older than minImmich. A failed request is
-// not remembered, so the next search asks again.
+// checkVersion refuses an Immich older than MinLibraryVersion. The optimizer
+// asks at startup and again while it runs; this keeps the client from
+// searching, whoever uses it, before it has seen a version whose search it
+// can trust. A failed request is not remembered, so the next search asks
+// again.
 func (c *LibraryClient) checkVersion(ctx context.Context) error {
 	c.versionMu.Lock()
 	defer c.versionMu.Unlock()
@@ -61,9 +58,8 @@ func (c *LibraryClient) checkVersion(ctx context.Context) error {
 	if err := c.call(ctx, http.MethodGet, "/server/version", nil, &v); err != nil {
 		return fmt.Errorf("reading Immich's version: %w", err)
 	}
-	if v.Major < minImmich[0] || (v.Major == minImmich[0] && v.Minor < minImmich[1]) {
-		return fmt.Errorf("immich %d.%d.%d is too old for library mode: it needs Immich %d.%d or later",
-			v.Major, v.Minor, v.Patch, minImmich[0], minImmich[1])
+	if _, err := (Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch}).Check(true); err != nil {
+		return err
 	}
 	c.versionOK = true
 	return nil
@@ -95,7 +91,7 @@ func searchAll[T any](ctx context.Context, c *LibraryClient, body map[string]any
 		all = append(all, out.Assets.Items...)
 		raw := out.Assets.NextCursor
 		if len(raw) == 0 {
-			return nil, fmt.Errorf("immich's asset search answered without nextCursor: it did not understand the search (Immich %d.%d or later is needed)", minImmich[0], minImmich[1])
+			return nil, fmt.Errorf("immich's asset search answered without nextCursor: it did not understand the search (Immich %d.%d or later is needed)", MinLibraryVersion.Major, MinLibraryVersion.Minor)
 		}
 		var next *string
 		if err := json.Unmarshal(raw, &next); err != nil {

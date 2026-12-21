@@ -67,7 +67,8 @@ services:
 
 - **Nothing happens, or an error at startup:** set `IO_LOG_LEVEL=debug` and read the container's log. It names the setting or the task that is wrong.
 - **A file was not uploaded:** look for it in the [undone folder](docs/undone.md); its `metadata.json` holds the command that failed and its output.
-- **Cannot reach Immich:** from the optimizer's container, `curl http://immich-server:2283/api/server/ping` must answer.
+- **Cannot reach Immich:** from the optimizer's container, `curl http://immich-server:2283/api/server/ping` must answer. At startup the optimizer waits until Immich does, and says so in its log.
+- **"Immich … is too old":** the optimizer needs Immich 3.0 or later, and [library mode](docs/library.md) 3.2 or later. It reads Immich's version at startup and does not start with an older one. With an Immich newer than the release was tested with, it starts and says so in a warning. While it runs it asks again every five minutes, and stops with the same error if Immich was replaced by one that is too old.
 - **Permission denied:** the container runs as user id `1001`. See [Folders and ports](docs/docker.md#folders-and-ports).
 
 Found a bug? [Open an issue](https://github.com/miguelangel-nubla/immich-optimizer/issues).

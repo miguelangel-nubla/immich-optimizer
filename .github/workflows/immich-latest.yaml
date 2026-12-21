@@ -85,8 +85,8 @@ jobs:
           IMMICH_VERSION: ${{ needs.version.outputs.tag }}
         run: E2E_ML=1 scripts/e2e-test.sh immich-optimizer:ci -v
 
-  # The oldest Immich the optimizer supports: minImmich in
-  # internal/adapter/immich/library.go, to be changed together with this.
+  # The oldest Immich the optimizer supports: MinLibraryVersion in
+  # internal/adapter/immich/version.go, to be changed together with this.
   # Only the end-to-end tests: what counts is what that Immich does, and its
   # description of its API leaves out requests it accepts (PATCH on an asset
   # and on a stack, before Immich 4).

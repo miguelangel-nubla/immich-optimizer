@@ -4,7 +4,7 @@ Proxy and watcher mode only handle new uploads. Library mode (`IO_MODE=library`)
 
 **You choose what is converted in Immich itself, with a tag.** Nothing happens until you tag something `immich-optimizer/convert`.
 
-**It needs Immich 3.2 or later**, whose asset search can look for a tag; with an older Immich it stops at startup.
+**It needs Immich 3.2 or later**, whose asset search can look for a tag; with an older Immich the optimizer does not start.
 
 This page is about using it. What it does to each asset, step by step, is in [How library mode works](library-details.md).
 

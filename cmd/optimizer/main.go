@@ -585,6 +585,29 @@ func run(args []string) error {
 		return fmt.Errorf("invalid immich_url: %w", urlErr)
 	}
 
+	httpTimeout := config.ImmichTimeout
+	httpClient := httpclient.New(httpclient.Options{
+		DialTimeout:           httpTimeout,
+		TLSHandshakeTimeout:   httpclient.DefaultTLSHandshakeTimeout,
+		ResponseHeaderTimeout: httpTimeout,
+		StallTimeout:          httpTimeout,
+	})
+
+	// Before anything is started or written: the optimizer does not act on
+	// an Immich it was not made for.
+	immichVersion, answered := waitForImmich(logger, config.ImmichURL, httpClient, sigChan)
+	if !answered {
+		return nil
+	}
+	versionWarning, err := immichVersion.Check(hasMode(config.Mode, "library"))
+	if err != nil {
+		return err
+	}
+	logger.Printf("Immich is version %s", immichVersion)
+	if versionWarning != "" {
+		logger.Warnf("%s", versionWarning)
+	}
+
 	undoneStore, err := undone.NewLocalStore(config.UndoneDir, version, logger)
 	if err != nil {
 		return err
@@ -622,14 +645,6 @@ func run(args []string) error {
 		Audit:         auditLog,
 		Checker:       mediacheck.New(),
 	}, processorAdapter, undoneStore, logger)
-
-	httpTimeout := config.ImmichTimeout
-	httpClient := httpclient.New(httpclient.Options{
-		DialTimeout:           httpTimeout,
-		TLSHandshakeTimeout:   httpclient.DefaultTLSHandshakeTimeout,
-		ResponseHeaderTimeout: httpTimeout,
-		StallTimeout:          httpTimeout,
-	})
 
 	var watcherAdapter port.FileWatcher
 	var pipelineService *pipeline.Service
@@ -747,25 +762,43 @@ func run(args []string) error {
 		logger.Printf("Library mode: converting what is tagged %s in Immich, for %d user(s); originals go to Immich's trash", library.TagConvert, len(keys))
 	}
 
-	// Wait for interrupt, or for library mode to fail. A failed library
-	// mode stops everything, gracefully, and the program exits with an
-	// error: running on without it would ignore every tag while looking
-	// healthy, and a restart (restart: in Docker) may well bring it back.
+	// Immich can be replaced while the optimizer runs: its version is asked
+	// for again from time to time, with the same answer as at startup.
+	versionCtx, cancelVersion := context.WithCancel(context.Background())
+	defer cancelVersion()
+	versionDone := make(chan error, 1)
+	go func() {
+		versionDone <- watchImmichVersion(versionCtx, logger, config.ImmichURL, httpClient, hasMode(config.Mode, "library"), immichVersion)
+	}()
+
+	// Wait for interrupt, or for library mode to fail, or for an Immich the
+	// optimizer does not work with. A failed library mode stops everything,
+	// gracefully, and the program exits with an error: running on without it
+	// would ignore every tag while looking healthy, and a restart (restart:
+	// in Docker) may well bring it back.
 	running := cap(libraryDone)
 	var libraryErr error
-	select {
-	case <-sigChan:
-	case err := <-libraryDone:
-		running--
-		if err != nil {
-			libraryErr = fmt.Errorf("library mode: %w", err)
-			logger.Errorf("Library mode stopped: %v; stopping everything", err)
-		} else {
-			<-sigChan
+wait:
+	for {
+		select {
+		case <-sigChan:
+			break wait
+		case err := <-libraryDone:
+			running--
+			if err != nil {
+				libraryErr = fmt.Errorf("library mode: %w", err)
+				logger.Errorf("Library mode stopped: %v; stopping everything", err)
+				break wait
+			}
+		case err := <-versionDone:
+			libraryErr = err
+			logger.Errorf("%v; stopping everything", err)
+			break wait
 		}
 	}
 	// A second interrupt is not caught any more: it ends the program at once.
 	signal.Stop(sigChan)
+	cancelVersion()
 	cancelLibrary()
 	grace := config.ShutdownTimeout
 	logger.Printf("Shutting down gracefully (waiting up to %s for running jobs)...", grace)
@@ -792,6 +825,74 @@ func run(args []string) error {
 	shutdown(logger, grace, watcherAdapter, pipelineService, proxyServer)
 	<-libraryStopped
 	return libraryErr
+}
+
+// immichRetryEvery is how long the start waits before it asks an Immich that
+// did not answer again.
+var immichRetryEvery = 5 * time.Second
+
+// waitForImmich asks Immich for its version, for as long as it takes: the
+// optimizer may be up before Immich is, when both are started together or
+// while Immich migrates its database after an upgrade. Nothing has started
+// by then, so there is nothing to lose by waiting. It reports false when a
+// signal ended the wait.
+func waitForImmich(logger *customlogger.Logger, baseURL string, hc *http.Client, stop <-chan os.Signal) (immich.Version, bool) {
+	for attempt := 0; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		v, err := immich.ServerVersion(ctx, baseURL, hc)
+		cancel()
+		if err == nil {
+			return v, true
+		}
+		// Said at once, then once a minute.
+		if attempt%max(int(time.Minute/immichRetryEvery), 1) == 0 {
+			logger.Warnf("Waiting for Immich before starting: %v", err)
+		}
+		select {
+		case <-stop:
+			logger.Printf("Stopped while waiting for Immich")
+			return immich.Version{}, false
+		case <-time.After(immichRetryEvery):
+		}
+	}
+}
+
+// immichCheckEvery is how often a running optimizer asks Immich for its
+// version again.
+var immichCheckEvery = 5 * time.Minute
+
+// watchImmichVersion asks Immich for its version every immichCheckEvery and,
+// when it is not the one seen last, checks it as the start did. It returns
+// the error of a version the optimizer does not work with, which stops the
+// program as it would have stopped the start; a newer one than tested is
+// warned about, once. An Immich that does not answer is none of this: it is
+// asked again next time. It returns nil only when ctx ends, and then it may
+// return nothing at all: the caller no longer listens.
+func watchImmichVersion(ctx context.Context, logger *customlogger.Logger, baseURL string, hc *http.Client, library bool, last immich.Version) error {
+	tick := time.NewTicker(immichCheckEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		v, err := immich.ServerVersion(rctx, baseURL, hc)
+		cancel()
+		if err != nil || v == last {
+			continue
+		}
+		warning, err := v.Check(library)
+		if err != nil {
+			return fmt.Errorf("immich changed while the optimizer was running (it was %s): %w", last, err)
+		}
+		logger.Printf("Immich is now version %s (it was %s)", v, last)
+		if warning != "" {
+			logger.Warnf("%s", warning)
+		}
+		last = v
+	}
 }
 
 // healthCheck is what the Docker image's HEALTHCHECK runs, in a second
