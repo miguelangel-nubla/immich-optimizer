@@ -122,7 +122,9 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 	// while the tasks after it try: if none does better, it is the answer
 	// (the original is then delivered), not a failure.
 	var kept *entity.ProcessResult
-	matched, skipped := false, 0
+	// stopped is set when the tasks were cut short: the time for the file
+	// ran out, or the optimizer is shutting down.
+	matched, skipped, stopped := false, 0, false
 
 	for i, task := range tasks {
 		if !fp.takes(task) {
@@ -163,6 +165,7 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 			fp.cleanWorkDir()
 			if ctx.Err() != nil {
 				// No point trying further tasks once cancelled.
+				stopped = true
 				break
 			}
 			continue
@@ -191,14 +194,27 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 	if !matched {
 		return nil, &entity.ProcessError{Err: fmt.Errorf("%w: %s", entity.ErrNoTask, fp.originalExtension)}
 	}
-	if result == nil && kept != nil {
+	// A result that was kept in case nothing better came is the answer when
+	// the tasks after it had their turn. When they were cut short they did
+	// not: that is a failure like any other stop, not "no task made it
+	// smaller".
+	if result == nil && kept != nil && !stopped {
 		return kept, nil
 	}
+	keptTask := ""
 	if kept != nil {
+		keptTask = kept.Task
 		kept.Cleanup()
 	}
 	if result == nil && len(attempts) == 0 {
 		return nil, &entity.ProcessError{Err: fmt.Errorf("every task for %s is set not to take HDR photos (gain_maps: skip, %d task(s))", fp.originalExtension, skipped)}
+	}
+	if result == nil && keptTask != "" {
+		last := attempts[len(attempts)-1]
+		return nil, &entity.ProcessError{
+			Attempts: attempts,
+			Err:      fmt.Errorf("task %s was stopped before it finished (%s); task %s had worked, but its result was not smaller", last.Task, firstLine(last.Err), keptTask),
+		}
 	}
 	if result == nil {
 		last := attempts[len(attempts)-1]

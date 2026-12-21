@@ -7,7 +7,7 @@ This is the same in proxy and watcher mode. Library mode does not use the folder
 ## When a file ends up there
 
 - Every task for its type failed, or produced an empty file.
-- A task ran longer than the [task timeout](configuration.md#tasks).
+- Its tasks together ran longer than the [task timeout](configuration.md#tasks). This also holds when an earlier task had finished without making the file smaller: the one that was cut short might have.
 - No task handles its type (unless `IO_UNDONE_UNMATCHED=false`).
 - In watcher mode only: the file was converted, but Immich did not accept it, for example because the quota is full.
 

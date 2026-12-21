@@ -2,11 +2,13 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
 )
@@ -64,6 +66,29 @@ func TestNotSmallerResultKeptWhenLaterTasksFail(t *testing.T) {
 	res.Cleanup()
 	if _, err := os.Stat(filepath.Dir(res.ProcessedFilePath)); !os.IsNotExist(err) {
 		t.Error("the kept result's folder was left behind")
+	}
+}
+
+// When the tasks are cut short (the time for the file ran out), the result
+// kept from an earlier task is not the answer: the task that might have done
+// better never finished. That is a failure, and nothing is left behind.
+func TestNotSmallerResultIsNotTheAnswerWhenTheTasksAreCutShort(t *testing.T) {
+	in := inputFile(t, "a.jpg", []byte("a photo of a few dozen bytes, for the tasks to work on"))
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	proc := NewLocalProcessor(nil, "")
+	res, err := proc.Process(ctx, in, []entity.Task{
+		jpgTask("grows", growCommand), jpgTask("slow", "sleep 30"), jpgTask("never", shrinkCommand),
+	})
+	var pe *entity.ProcessError
+	if res != nil || !errors.As(err, &pe) {
+		t.Fatalf("result %+v, err %v; want a failure", res, err)
+	}
+	if len(pe.Attempts) != 2 || pe.Attempts[0].Err != "" || pe.Attempts[1].Task != "slow" || pe.Attempts[1].Err == "" {
+		t.Errorf("attempts = %+v", pe.Attempts)
+	}
+	if !strings.Contains(err.Error(), "slow was stopped") || !strings.Contains(err.Error(), "grows had worked") {
+		t.Errorf("err = %v", err)
 	}
 }
 

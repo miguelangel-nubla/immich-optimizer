@@ -34,6 +34,7 @@ When a command exits, whatever it left running in the background is stopped.
 | A task made the file smaller, and its output passes the check below | the output is uploaded, under the original name with the new extension |
 | Tasks worked, but none made the file smaller | the original is uploaded unchanged |
 | Every task failed, or the output is empty or fails the check | nothing is uploaded, and the original is kept in the [undone folder](undone.md) |
+| The [time for the file](configuration.md#tasks) ran out before its tasks were through | the same, also when an earlier task had worked without making the file smaller: the task that was cut short might have |
 | No task lists the extension | the file is refused, and kept in the undone folder unless [`IO_UNDONE_UNMATCHED`](configuration.md#undone-folder-and-audit-log) is `false` |
 
 **The check.** An output that is smaller than the original must be a photo or video that:
