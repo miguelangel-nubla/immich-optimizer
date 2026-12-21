@@ -14,6 +14,8 @@ What changes for someone who runs the optimizer: behaviour, settings, files. The
 - **A second copy that is left for you to look at keeps its `review` tag, and the audit log says why it was left** (`second_copy_left`, see the [audit log](docs/audit-log.md)); the optimizer's log has it as a warning. The tag could be lost when the photo also had a convert tag: Immich settles two changes to a photo's tags in jobs that can overtake each other. The `review` and `failed` tags are now set before a convert tag is removed.
 - **Uploads made while library mode was converting are checked for second copies after a restart.** The next start looked from the last entry library mode had written to the audit log, which could be newer than uploads it had not looked at yet. It now looks from the last `uploads_checked` entry, which is written at startup, before anything is converted, and once an hour after that.
 - **Library mode no longer deletes, as unused, a tag that only hidden photos have** (the video of a live photo, for example). Photos in the trash already counted; photos in the locked folder still do not, because Immich does not show them to an API key.
+- A photo that library mode keeps as it is under a [profile](docs/library.md#profiles) is recorded with that profile's configuration, not with the tasks file's.
+- A library profile that cannot be read stops the start before the proxy or a watch folder has taken anything. In watcher mode the audit log cannot be inside the watch folder: it would be taken as a file to convert.
 - Library mode changes a photo and a stack with the request Immich 4 documents for it (`PATCH`). Immich 4 still takes the old one (`PUT`) and Immich 5 will not. Nothing changes with Immich 3.2 or later.
 
 ## 0.4.4 (2026-12-21)

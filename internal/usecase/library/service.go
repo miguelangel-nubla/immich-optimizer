@@ -56,6 +56,8 @@ type Config struct {
 	// ConfigSHA256 the fingerprint of the tasks file's folder.
 	Version      string
 	ConfigSHA256 string
+	// ProfileSHA256 is the same fingerprint for each profile's folder.
+	ProfileSHA256 map[string]string
 	// Concurrency is how many assets are worked on at the same time.
 	Concurrency int
 	// IsMotionPhoto reports whether a downloaded original is a photo with an
@@ -114,6 +116,8 @@ type tally struct {
 	// conv converts this asset: the tasks file, or the profile it is
 	// tagged for.
 	conv port.CheckingConverter
+	// profile is the name of that profile; "" for the tasks file.
+	profile string
 }
 
 // Summary counts what a run did.
@@ -521,7 +525,7 @@ func (s *Service) pass(ctx context.Context, me string, rt *runTags, assets []ent
 	})
 	s.forEach(len(candidates), stopped, func(i int) {
 		c := candidates[i]
-		t := &tally{conv: s.converter(rt.convert[c.asset.ID])}
+		t := &tally{conv: s.converter(rt.convert[c.asset.ID]), profile: rt.convert[c.asset.ID]}
 		outcome(c.asset, t, s.work(ctx, c.asset, c.items, t))
 	})
 	// 5. The tags of what was acted on are settled.
@@ -1048,7 +1052,7 @@ func (s *Service) keep(ctx context.Context, old *entity.LibraryAsset, oldItems [
 	if err := s.asked(ctx, old.ID); err != nil {
 		return err
 	}
-	if err := s.writeKept(ctx, old, note); err != nil {
+	if err := s.writeKept(ctx, old, note, s.configSHA256(t.profile)); err != nil {
 		return err
 	}
 	t.Kept++
@@ -1057,11 +1061,20 @@ func (s *Service) keep(ctx context.Context, old *entity.LibraryAsset, oldItems [
 	return s.record(Entry{Event: "kept", Asset: old.ID, File: old.OriginalFileName, Detail: note, OriginalBytes: old.Size})
 }
 
+// configSHA256 returns the fingerprint of the configuration a profile's
+// conversions run under ("" is the tasks file).
+func (s *Service) configSHA256(profile string) string {
+	if sha, ok := s.cfg.ProfileSHA256[profile]; ok && profile != "" && s.cfg.Profiles[profile] != nil {
+		return sha
+	}
+	return s.cfg.ConfigSHA256
+}
+
 // writeKept writes the marker of an asset that is left as it is.
-func (s *Service) writeKept(ctx context.Context, old *entity.LibraryAsset, note string) error {
+func (s *Service) writeKept(ctx context.Context, old *entity.LibraryAsset, note, configSHA256 string) error {
 	mi, err := markerItem(&entity.Marker{
 		V: entity.MarkerVersion, SHA1: old.Checksum, Size: old.Size, OriginalName: old.OriginalFileName,
-		Source: string(entity.SourceLibrary), Optimizer: s.cfg.Version, ConfigSHA256: s.cfg.ConfigSHA256,
+		Source: string(entity.SourceLibrary), Optimizer: s.cfg.Version, ConfigSHA256: configSHA256,
 		At: time.Now(), Kept: true, Note: note,
 	})
 	if err != nil {

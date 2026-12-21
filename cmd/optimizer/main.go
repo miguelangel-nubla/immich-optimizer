@@ -373,6 +373,10 @@ func validateAppConfig(ac *entity.AppConfig) error {
 			return fmt.Errorf("undone_dir %q must not be the watch directory or inside it (%q): failed files would be re-ingested", ac.UndoneDir, ac.WatchDir)
 		}
 
+		if ac.AuditLogFile != "" && isWithin(ac.WatchDir, ac.AuditLogFile) {
+			return fmt.Errorf("audit_log_file %q must not be inside the watch directory %q: it would be ingested", ac.AuditLogFile, ac.WatchDir)
+		}
+
 		if mkdirErr := os.MkdirAll(ac.WatchDir, 0750); mkdirErr != nil {
 			return fmt.Errorf("error creating watch directory: %w", mkdirErr)
 		}
@@ -652,6 +656,41 @@ func run(args []string) error {
 
 	runWatcher, runProxy, _ := parseModes(config.Mode)
 
+	converters := map[string]port.CheckingConverter{}
+	profileSHA256 := map[string]string{}
+	if hasMode(config.Mode, "library") {
+		// The profiles an asset can be tagged for, each with its own
+		// engine, all within the same limit of conversions. Loaded before
+		// any mode starts: a profile that cannot be read ends the start,
+		// and must not end it with uploads already accepted.
+		profiles, err := loadProfiles(bundledProfilesDir, config.LibraryProfilesDir)
+		if err != nil {
+			return err
+		}
+		names := make([]string, 0, len(profiles))
+		for name, tasksFile := range profiles {
+			tasks, err := loadTasks(tasksFile)
+			if err != nil {
+				return fmt.Errorf("profile %s (%s): %w", name, tasksFile, err)
+			}
+			dir := filepath.Dir(tasksFile)
+			profileSHA256[name] = configFingerprint(dir, logger)
+			converters[name] = convert.New(convert.Config{
+				Slots:        slots,
+				ConfigSHA256: profileSHA256[name],
+				Tasks:        tasks.Tasks,
+				TaskTimeout:  config.TasksTimeout,
+				Version:      version,
+				Checker:      mediacheck.New(),
+			}, processor.NewLocalProcessor(logger, dir), undoneStore, logger)
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		if len(names) > 0 {
+			logger.Printf("Library mode: profiles %s (tag %s/<profile>)", strings.Join(names, ", "), library.TagConvert)
+		}
+	}
+
 	if runWatcher {
 		immichAdapter := immich.NewClient(config.ImmichURL, config.ImmichAPIKey, httpClient, logger)
 
@@ -706,35 +745,6 @@ func run(args []string) error {
 	libraryCtx, cancelLibrary := context.WithCancel(context.Background())
 	defer cancelLibrary()
 	if hasMode(config.Mode, "library") {
-		// The profiles an asset can be tagged for, each with its own
-		// engine, all within the same limit of conversions.
-		profiles, err := loadProfiles(bundledProfilesDir, config.LibraryProfilesDir)
-		if err != nil {
-			return err
-		}
-		converters := map[string]port.CheckingConverter{}
-		names := make([]string, 0, len(profiles))
-		for name, tasksFile := range profiles {
-			tasks, err := loadTasks(tasksFile)
-			if err != nil {
-				return fmt.Errorf("profile %s (%s): %w", name, tasksFile, err)
-			}
-			dir := filepath.Dir(tasksFile)
-			converters[name] = convert.New(convert.Config{
-				Slots:        slots,
-				ConfigSHA256: configFingerprint(dir, logger),
-				Tasks:        tasks.Tasks,
-				TaskTimeout:  config.TasksTimeout,
-				Version:      version,
-				Checker:      mediacheck.New(),
-			}, processor.NewLocalProcessor(logger, dir), undoneStore, logger)
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		if len(names) > 0 {
-			logger.Printf("Library mode: profiles %s (tag %s/<profile>)", strings.Join(names, ", "), library.TagConvert)
-		}
-
 		// One worker per key: Immich lets a key act on its own user's
 		// assets only. They share the conversion engines and the audit log.
 		keys := config.ImmichAPIKeys
@@ -751,6 +761,7 @@ func run(args []string) error {
 				ReadyTimeout:  config.LibraryReadyTimeout,
 				Version:       version,
 				ConfigSHA256:  configSHA256,
+				ProfileSHA256: profileSHA256,
 				Concurrency:   config.LibraryConcurrency,
 				IsMotionPhoto: motionphoto.IsMotionPhoto,
 				Users:         users,
