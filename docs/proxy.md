@@ -65,6 +65,7 @@ To convert every new upload anyway, but in the background instead of during the 
 
 | The client gets | When | What happens to the file |
 |---|---|---|
+| `401`, with Immich's own answer | Immich does not accept the upload's credentials (a session, an API key or a shared link). The proxy asks Immich before it reads the file | nothing is read, converted or kept |
 | `415` | no task handles the file type | kept in the [undone folder](undone.md); nothing is uploaded |
 | `502` | the conversion failed | kept in the undone folder; nothing is uploaded |
 | Immich's own error | Immich cannot be reached, or refuses the upload | nothing is kept: the client still has the file and retries |

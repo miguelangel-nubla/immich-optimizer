@@ -158,7 +158,7 @@ func GetMarker(ctx context.Context, hc *http.Client, baseURL string, auth http.H
 // behalf of the same caller.
 func AuthHeaders(h http.Header) http.Header {
 	out := http.Header{}
-	for _, k := range []string{"Authorization", "X-Api-Key", "Cookie", "X-Immich-User-Token", "X-Immich-Session-Token", "X-Immich-Share-Key"} {
+	for _, k := range []string{"Authorization", "X-Api-Key", "Cookie", "X-Immich-User-Token", "X-Immich-Session-Token", "X-Immich-Share-Key", "X-Immich-Share-Slug"} {
 		if vv := h.Values(k); len(vv) > 0 {
 			out[http.CanonicalHeaderKey(k)] = append([]string(nil), vv...)
 		}

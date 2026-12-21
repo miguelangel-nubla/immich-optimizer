@@ -92,6 +92,7 @@ type Server struct {
 	// streamClient has no timeouts: a sync stream can take as long as it takes.
 	streamClient *http.Client
 	users        userCache
+	callers      callerCache
 	names        nameCache
 	downloads    downloadCache
 	downloadSem  chan struct{}
@@ -282,6 +283,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.refuseUnknownCaller(w, r) {
+		return
+	}
 	s.logger.Printf("Intercepted upload request from %s: %s", r.RemoteAddr, r.URL.Path)
 	async := s.clientFollowsRedirects(r)
 

@@ -5,6 +5,7 @@ What changes for someone who runs the optimizer: behaviour, settings, files. The
 ## Unreleased
 
 - **The optimizer reads Immich's version before it starts, in every mode, and does not start with one that is too old:** 3.0 for the proxy and watch folders, 3.2 for library mode, which until now only checked before its first search. With an Immich newer than the one the release was tested with (4.0) it starts and says so in a warning. While it runs it asks again every five minutes, and stops with the same error if Immich was replaced by one that is too old. **It waits for an Immich that is not up yet** instead of starting without it: until Immich answers, the proxy's port is closed and the container is not healthy.
+- **The proxy answers `401` to an upload whose credentials Immich does not accept, before it converts anything.** The file was converted first and refused by Immich afterwards, so anyone who could reach the proxy could keep it converting. The proxy asks Immich, and remembers a credential Immich accepted for a minute; when Immich cannot say, the upload is taken as before. A shared link given in the `x-immich-share-slug` header is now passed on like the other credentials.
 - Library mode changes a photo and a stack with the request Immich 4 documents for it (`PATCH`). Immich 4 still takes the old one (`PUT`) and Immich 5 will not. Nothing changes with Immich 3.2 or later.
 
 ## 0.4.4 (2026-12-21)

@@ -71,11 +71,29 @@ type upstreamRecorder struct {
 	// whether an asset still exists.
 	gone   bool
 	checks int
+	// asked lists the questions about whether Immich knows the caller:
+	// the API key and the query of each.
+	asked []string
 }
 
 func newUpstream(t *testing.T) *upstreamRecorder {
 	u := &upstreamRecorder{got: make(chan struct{}, 100)}
 	u.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == callerProbePath {
+			u.mu.Lock()
+			u.asked = append(u.asked, r.Header.Get("x-api-key")+"?"+r.URL.RawQuery)
+			u.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if r.Header.Get("x-api-key") == "wrong" || r.URL.Query().Get("key") == "wrong" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"message":"Invalid API key"}`)
+				return
+			}
+			// Known: the asset asked for does not exist.
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"message":"Not found or no asset.read access"}`)
+			return
+		}
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/assets/") {
 			u.mu.Lock()
 			u.checks++
@@ -1029,6 +1047,9 @@ func TestProxyTransientUpstreamNotCached(t *testing.T) {
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
+		if r.Method == http.MethodGet { // who the caller is
+			return
+		}
 		if hits.Add(1) == 1 {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return

@@ -110,6 +110,21 @@ func TestProxyConvertsUploads(t *testing.T) {
 		t.Errorf("undone metadata: %v", err)
 	}
 
+	// An upload with credentials Immich does not know is answered as Immich
+	// would, before anything is converted or kept: nothing reaches Immich,
+	// the undone folder or the audit log.
+	unknown := filepath.Join(t.TempDir(), "unknown.jpg")
+	if err := os.WriteFile(unknown, []byte("not a jpeg either, and from nobody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stranger := &user{key: [2]string{"x-api-key", "not-a-key-immich-knows"}}
+	if status, out = stranger.upload(t, proxy, unknown, "unknown.jpg", nil); status != http.StatusUnauthorized {
+		t.Errorf("upload with an unknown API key answered %d %s, want 401", status, out["_body"])
+	}
+	if got := undoneFolders(t, undone); len(got) != 1 || len(u.live(t)) != before {
+		t.Errorf("an upload from nobody left something: undone %v", got)
+	}
+
 	// The audit log has one line per asset operation, and nothing else.
 	audit := readLog(t, filepath.Join(undone, "audit.log"))
 	var got []string
