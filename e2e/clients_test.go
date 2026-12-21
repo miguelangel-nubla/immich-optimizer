@@ -25,7 +25,7 @@ import (
 // Clients other than the web and mobile apps, through the proxy. The versions
 // are pinned: what is tested is the proxy, against clients that are known.
 const (
-	cliImage        = "ghcr.io/immich-app/immich-cli:3.4.2"
+	cliImage        = "ghcr.io/immich-app/immich-cli:4.0.0"
 	immichGoVersion = "v0.32.0"
 	// Chrome without a display, driven over its DevTools HTTP endpoints.
 	chromeImage = "chromedp/headless-shell:158.0.8117.2"

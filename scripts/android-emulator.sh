@@ -19,7 +19,7 @@ set -euo pipefail
 . "$(dirname "$0")/dev-env.sh"
 : "${ANDROID_HOME:?set ANDROID_HOME to your Android SDK (in the environment or in .dev.env)}"
 API="${IO_ANDROID_API:-36}"
-APP_VERSION="${IMMICH_APP_VERSION:-v3.4.2}"
+APP_VERSION="${IMMICH_APP_VERSION:-v4.0.0}"
 DIR="${IO_ANDROID_DIR:-${IO_DEV_DIR:+$IO_DEV_DIR/android-device}}"
 DIR="${DIR:-${TMPDIR:-/tmp}/io-android}"
 PORT="${IO_ANDROID_PORT:-5580}"

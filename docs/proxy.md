@@ -97,7 +97,7 @@ The proxy takes care of this: it tells the app the checksums of the originals. T
 - **It covers [library mode](library.md#phones) too**: photos converted there are not uploaded again either.
 - **At worst a photo is stored twice, never lost.** The app uploads a photo once. If it ever does so again (after a reinstall, say), the proxy converts it again, and Immich only recognises the result as already stored when it is identical. A task that comes out slightly different each time, as video tasks can, leaves two versions in Immich. The new one carries the same marker, so the app counts the photo as backed up from then on and does not upload it again. You can delete either version.
 
-**What it is tested with.** The real Immich apps (v3.4.2), in the project's own tests: Android in an emulator, iOS in Xcode's simulator. [Details.](app-sync.md#what-it-is-tested-with)
+**What it is tested with.** The real Immich apps (v4.0.0), in the project's own tests: Android in an emulator, iOS in Xcode's simulator. [Details.](app-sync.md#what-it-is-tested-with)
 
 **If Immich changes** the way the app and the server talk, the proxy passes on untouched whatever it no longer understands. The worst case is that the app goes back to uploading again; nothing in Immich is affected.
 

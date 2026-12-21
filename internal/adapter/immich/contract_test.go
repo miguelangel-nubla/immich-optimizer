@@ -32,10 +32,12 @@ import (
 // unit tests, offline.
 //
 // The description is kept in a compact form in testdata (only what the test
-// reads). To move to another Immich version, download its
+// reads). scripts/bump-immich.sh moves it to another Immich version, with the
+// rest of what the tests run against. To only check against a description
+// (this overwrites the file in testdata), download a release's
 // open-api/immich-openapi-specs.json and run
 //
-//	IO_IMMICH_SPEC=/path/to/immich-openapi-specs.json IO_IMMICH_VERSION=v3.5.0 \
+//	IO_IMMICH_SPEC=/path/to/immich-openapi-specs.json IO_IMMICH_VERSION=v4.0.0 \
 //	  go test ./internal/adapter/immich -run TestImmichAPIContract
 const contractFile = "testdata/immich-api.json"
 

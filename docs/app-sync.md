@@ -55,7 +55,7 @@ In the address of a request, a hidden id is replaced by the real one in the same
 
 ## What it is tested with
 
-The [end-to-end tests](development.md) drive the real Immich apps (v3.4.2) through the proxy and read the app's own database to see what it considers backed up:
+The [end-to-end tests](development.md) drive the real Immich apps (v4.0.0) through the proxy and read the app's own database to see what it considers backed up:
 
 - **Android**, in an emulator, on every push: a backup with photos, a motion photo and a video, trash, restore and permanent deletion, library mode converting photos the phone still has, and what the app does when the proxy answers with an error.
 - **iOS**, in Xcode's simulator, run by hand on a Mac: the same backup, trash, restore and deletion, plus the iCloud records above, a Live Photo (the photo converted, still paired with its video), and a photo edited in the Photos app.

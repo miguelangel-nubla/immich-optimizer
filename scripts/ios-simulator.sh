@@ -28,7 +28,7 @@ set -euo pipefail
 . "$(dirname "$0")/dev-env.sh"
 [ "$(uname)" = Darwin ] || { echo "the iOS simulator only exists on macOS" >&2; exit 1; }
 
-APP_VERSION="${IMMICH_APP_VERSION:-v3.4.2}"
+APP_VERSION="${IMMICH_APP_VERSION:-v4.0.0}"
 IDB_VERSION="v1.7.8"
 # Downloads are checked against these. Update a checksum with its version.
 MISE_VERSION="v2026.11.4"

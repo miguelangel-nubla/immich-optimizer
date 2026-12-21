@@ -4,7 +4,7 @@
 name: io-e2e
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v3.4.2}
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v4.0.0}
     volumes: [library:/data]
     environment:
       DB_PASSWORD: postgres
@@ -21,7 +21,7 @@ services:
     restart: on-failure
   immich-machine-learning:
     profiles: [ml]
-    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v4.0.0}
     volumes: [model-cache:/cache]
   redis:
     image: docker.io/valkey/valkey:9

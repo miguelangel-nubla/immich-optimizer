@@ -33,7 +33,7 @@ func richOriginal(t *testing.T, u *user) rich {
 	r.a = u.add(t, "photo.jpg", map[string]string{"isFavorite": "true"})
 	id := r.a.ID
 
-	must(t, u.key, http.MethodPut, "/assets/"+id, map[string]any{"description": "holiday", "rating": 4, "visibility": "archive"}, nil)
+	must(t, u.key, http.MethodPatch, "/assets/"+id, map[string]any{"description": "holiday", "rating": 4, "visibility": "archive"}, nil)
 
 	var tag, person, album, link, stack struct {
 		ID string `json:"id"`
@@ -515,7 +515,7 @@ func TestLibrarySecondCopies(t *testing.T) {
 	})
 	again := u.add(t, "plain.jpg", map[string]string{"fileCreatedAt": "2015-01-01T10:00:00.000Z"})
 	favorite := u.add(t, "photo.jpg", nil)
-	must(t, u.key, http.MethodPut, "/assets/"+favorite.ID, map[string]any{"isFavorite": true}, nil)
+	must(t, u.key, http.MethodPatch, "/assets/"+favorite.ID, map[string]any{"isFavorite": true}, nil)
 	if again.ID == first.ID || again.Checksum != first.Checksum {
 		t.Fatalf("the second upload is not a new asset with the same file: %+v", again)
 	}

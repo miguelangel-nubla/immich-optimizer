@@ -2,6 +2,10 @@
 
 What changes for someone who runs the optimizer: behaviour, settings, files. The release notes on GitHub list every commit as well.
 
+## Unreleased
+
+- Library mode changes a photo and a stack with the request Immich 4 documents for it (`PATCH`). Immich 4 still takes the old one (`PUT`) and Immich 5 will not. Nothing changes with Immich 3.2 or later.
+
 ## 0.4.4 (2026-12-21)
 
 A fix for the web app with Immich 4 over plain HTTP. Nothing to change when upgrading from 0.4.3, unless a reverse proxy sits in front of the optimizer over plain HTTP (below).
