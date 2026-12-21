@@ -337,6 +337,32 @@ func TestServeLogNamesTheUser(t *testing.T) {
 	}
 }
 
+// A tag is in use by every asset that has it, also the ones library mode
+// does not act on: in the trash, or hidden.
+func TestServeKeepsAnUnusedTagThatOnlyTrashedOrHiddenAssetsHave(t *testing.T) {
+	h := tagged(t)
+	writeLog(t, h.logPath, `{"source":"library","event":"full_read"}`+"\n")
+	if _, err := h.im.UpsertTags(context.Background(), []string{TagPrefix + "convert/trashed", TagPrefix + "convert/hidden", TagPrefix + "redo"}); err != nil {
+		t.Fatal(err)
+	}
+	trashed := h.im.add("IMG_1.jpg", photo(1))
+	h.im.tag(trashed, TagPrefix+"convert/trashed")
+	trashed.IsTrashed = true
+	hidden := h.im.add("IMG_2.mov", photo(2))
+	h.im.tag(hidden, TagPrefix+"convert/hidden")
+	hidden.Visibility = "hidden"
+	ev := h.serve()
+	ev.handlers(t)
+	h.waitFor("the unused tag to be deleted", func() bool { return h.im.tags[TagPrefix+"redo"] == "" })
+	h.im.mu.Lock()
+	defer h.im.mu.Unlock()
+	for _, v := range []string{TagPrefix + "convert/trashed", TagPrefix + "convert/hidden"} {
+		if h.im.tags[v] == "" {
+			t.Errorf("%s was deleted, though an asset has it", v)
+		}
+	}
+}
+
 // At start, the tags under immich-optimizer/ that are not used are deleted,
 // unless assets still carry them.
 func TestServeTidiesTheOptimizersTags(t *testing.T) {

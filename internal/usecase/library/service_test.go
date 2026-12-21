@@ -193,6 +193,30 @@ func (f *fakeImmich) hasTag(a *fakeAsset, value string) bool {
 	return false
 }
 
+// TagCarrierIDs is every asset with the tag except the ones in the locked
+// folder: the hidden ones and the ones in the trash too.
+func (f *fakeImmich) TagCarrierIDs(_ context.Context, tagID string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("TagCarrierIDs"); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, id := range f.order {
+		a := f.assets[id]
+		if a.deleted || a.Visibility == "locked" {
+			continue
+		}
+		for _, t := range a.TagIDs {
+			if t == tagID || strings.HasPrefix(f.valueOf(t), f.valueOf(tagID)+"/") {
+				ids = append(ids, id)
+				break
+			}
+		}
+	}
+	return ids, nil
+}
+
 func (f *fakeImmich) TaggedAssetIDs(_ context.Context, tagID string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

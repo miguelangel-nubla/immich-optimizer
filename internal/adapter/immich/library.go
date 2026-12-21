@@ -359,9 +359,21 @@ func (c *LibraryClient) UpsertTags(ctx context.Context, values []string) (map[st
 
 // TaggedAssetIDs pages through Immich's asset search for the tag.
 func (c *LibraryClient) TaggedAssetIDs(ctx context.Context, tagID string) ([]string, error) {
-	filter := map[string]any{
-		"tagIds":     map[string]any{"any": []string{tagID}},
-		"visibility": map[string]any{"in": []string{"timeline", "archive"}},
+	return c.taggedIDs(ctx, tagID, []string{"timeline", "archive"})
+}
+
+// TagCarrierIDs is the same search without saying where the assets are, so
+// that the hidden ones are found too. Immich itself then leaves out the
+// locked folder, which it never shows to an API key. Like every search it
+// includes the trash unless told not to.
+func (c *LibraryClient) TagCarrierIDs(ctx context.Context, tagID string) ([]string, error) {
+	return c.taggedIDs(ctx, tagID, nil)
+}
+
+func (c *LibraryClient) taggedIDs(ctx context.Context, tagID string, visibility []string) ([]string, error) {
+	filter := map[string]any{"tagIds": map[string]any{"any": []string{tagID}}}
+	if len(visibility) > 0 {
+		filter["visibility"] = map[string]any{"in": visibility}
 	}
 	body := map[string]any{"filter": filter, "size": c.PageSize,
 		"orderBy": map[string]string{"field": "fileCreatedAt", "direction": "asc"}}

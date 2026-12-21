@@ -25,6 +25,11 @@ type LibraryAPI interface {
 	// archive that have the tag. Assets in the trash are among them: Immich's
 	// search leaves those out only when asked to.
 	TaggedAssetIDs(ctx context.Context, tagID string) ([]string, error)
+	// TagCarrierIDs returns every asset with the tag that the API key can
+	// see, wherever it is: also the hidden ones (the video of a motion
+	// photo) and the ones in the trash. Only the locked folder is left out:
+	// Immich never shows it to an API key.
+	TagCarrierIDs(ctx context.Context, tagID string) ([]string, error)
 	// DeleteTag deletes a tag (and takes it off every asset).
 	DeleteTag(ctx context.Context, tagID string) error
 	// TagAssets and UntagAssets add a tag to assets or remove it. They

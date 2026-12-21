@@ -429,6 +429,7 @@ func TestImmichAPIContract(t *testing.T) {
 	_, _ = lc.Tags(ctx)
 	_, _ = lc.UpsertTags(ctx, []string{"immich-optimizer/convert"})
 	_, _ = lc.TaggedAssetIDs(ctx, id)
+	_, _ = lc.TagCarrierIDs(ctx, id)
 	_ = lc.DeleteTag(ctx, id)
 	_, _ = lc.TagAssets(ctx, id, []string{other})
 	_, _ = lc.UntagAssets(ctx, id, []string{other})

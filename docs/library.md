@@ -102,7 +102,7 @@ For example, versions before 0.4 did not mark what they converted. If your earli
 - **Tags are settled once a batch is finished.** A batch that is stopped (the container is restarted, for example) leaves them as they are, and they are acted on again after the restart.
 - **The optimizer's tags are never carried over** to a converted copy, and are not counted as a difference when the copy is compared with its original. Your own tags are carried over as usual.
 
-**The `immich-optimizer` tags belong to the optimizer.** At every start, library mode creates the ones it uses and deletes the ones it does not, such as tags of an earlier version or of a profile you removed, so the tag picker only offers what works. A tag that some photos still have is not deleted, since that would silently drop what was asked of them: the log names it and how many photos have it. Every tag library mode adds, removes, creates or deletes is in the [audit log](audit-log.md).
+**The `immich-optimizer` tags belong to the optimizer.** At every start, library mode creates the ones it uses and deletes the ones it does not, such as tags of an earlier version or of a profile you removed, so the tag picker only offers what works. A tag that some photos still have is not deleted, since that would silently drop what was asked of them: the log names it and how many photos have it. Photos in the trash count; photos in the locked folder do not, because Immich does not show them to an API key. Every tag library mode adds, removes, creates or deletes is in the [audit log](audit-log.md).
 
 **A tagged asset that is not converted** was skipped for a reason, which the log gives. The cases are listed in [What is skipped](library-details.md#what-is-skipped).
 

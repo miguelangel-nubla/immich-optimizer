@@ -211,7 +211,8 @@ func (s *Service) knownTags() map[string]bool {
 // (left by an earlier version, or by a profile that was removed), so that
 // Immich's tag picker only offers what works. A tag that assets still carry
 // is left alone, with a warning: deleting it would silently drop what was
-// asked of them.
+// asked of them. That counts every asset the API key can see, also the ones
+// library mode does not act on: in the trash, or hidden.
 func (s *Service) tidyTags(ctx context.Context) error {
 	all, err := s.base.Tags(ctx)
 	if err != nil {
@@ -226,7 +227,7 @@ func (s *Service) tidyTags(ctx context.Context) error {
 	}
 	sort.Strings(unknown)
 	for _, v := range unknown {
-		ids, err := s.base.TaggedAssetIDs(ctx, all[v])
+		ids, err := s.base.TagCarrierIDs(ctx, all[v])
 		if err != nil {
 			return fmt.Errorf("finding the assets tagged %s: %w", v, err)
 		}
