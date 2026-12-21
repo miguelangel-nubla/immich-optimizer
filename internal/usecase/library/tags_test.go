@@ -127,6 +127,30 @@ func TestSecondCopyLeftAloneIsTaggedForReview(t *testing.T) {
 	}
 }
 
+// A tagged second copy that is left for review gets the review tag before
+// it loses the convert tag. Immich settles two changes to an asset's tags in
+// two jobs that can overtake each other, and what the losing one leaves has
+// to be "both tags", never "none".
+func TestReviewTagIsSetBeforeTheConvertTagIsRemoved(t *testing.T) {
+	h := newHarness(t)
+	data := photo(1)
+	old, _ := convertOne(t, h, data)
+	old.deleted = true
+	h.im.convertAll = false
+	again := h.im.add("IMG_1.jpg", data)
+	again.IsFavorite = true
+	h.im.tag(again, TagConvert)
+	h.im.tagCalls = nil
+	if sum, err := h.run(); err != nil || again.IsTrashed {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	add := index(h.im.tagCalls, "tag:"+h.im.tags[TagReview]+":"+again.ID)
+	remove := index(h.im.tagCalls, "untag:"+h.im.tags[TagConvert]+":"+again.ID)
+	if add < 0 || remove < 0 || add > remove {
+		t.Errorf("tag changes = %v, want %s added before %s is removed", h.im.tagCalls, TagReview, TagConvert)
+	}
+}
+
 // A reason that may go away by itself leaves the convert tag, so that a
 // later run tries again.
 func TestTransientReasonKeepsTheConvertTag(t *testing.T) {

@@ -723,6 +723,9 @@ func (s *Service) secondCopy(ctx context.Context, listed entity.LibraryAsset, co
 		extra = append(extra, "it is in shared links")
 	}
 	if len(extra) > 0 {
+		if err := s.leftForReview(ctx, old, convertedID, strings.Join(extra, ", ")); err != nil {
+			return err
+		}
 		return &errSkip{reason: fmt.Sprintf("it is a second copy of the converted asset %s, but %s that the converted one lacks: merge them by hand", convertedID, strings.Join(extra, ", ")), review: true}
 	}
 
@@ -735,6 +738,29 @@ func (s *Service) secondCopy(ctx context.Context, listed entity.LibraryAsset, co
 	t.item.Status = statusSecondCopy
 	s.infof("Library: moved %s (%s) to the trash: its conversion %s is already there", old.OriginalFileName, old.ID, convertedID)
 	return s.record(Entry{Event: "second_copy_trashed", Asset: old.ID, File: old.OriginalFileName, NewAsset: convertedID, OriginalBytes: old.Size, OriginalSHA1: old.Checksum})
+}
+
+// leftForReview says why a second copy is left for the person to look at:
+// in the log, where they see it, and in the audit log. It is said when the
+// asset gets the review tag, not every time it is looked at: the same upload
+// is looked at more than once (when Immich announces it, by the next
+// searches for recent uploads, and at the next start).
+func (s *Service) leftForReview(ctx context.Context, old *entity.LibraryAsset, convertedID, has string) error {
+	if id := s.tagValues[TagReview]; id != "" {
+		// Read without s.api, which leaves the optimizer's own tags out.
+		if a, err := s.base.GetAsset(ctx, old.ID); err == nil {
+			for _, t := range a.TagIDs {
+				if t == id {
+					return nil
+				}
+			}
+		}
+	}
+	if s.log != nil {
+		s.log.Warnf("Library: %s (%s) is a second copy of the converted asset %s and is left where it is: %s, which the converted one lacks. Merge them by hand; it gets the tag %s",
+			old.OriginalFileName, old.ID, convertedID, has, TagReview)
+	}
+	return s.record(Entry{Event: "second_copy_left", Asset: old.ID, File: old.OriginalFileName, NewAsset: convertedID, Detail: has})
 }
 
 // giveStackBack makes an original the cover of its stack again, before the

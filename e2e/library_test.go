@@ -590,6 +590,12 @@ func TestLibrarySecondCopies(t *testing.T) {
 	if u.asset(t, favorite.ID).IsTrashed {
 		t.Error("a second copy that is a favorite was trashed, although its conversion is not one")
 	}
+	if !contains(u.tags(t, favorite.ID), "immich-optimizer/review") {
+		t.Errorf("the second copy left for the user is not tagged for review: %v; events: %v\n%s", u.tags(t, favorite.ID), events(log, favorite.ID), out)
+	}
+	if left := secondCopiesLeft(log, favorite.ID); len(left) != 1 || left[0]["new_asset"] != convSecond || !strings.Contains(fmt.Sprint(left[0]["detail"]), "favorite") {
+		t.Errorf("the audit log does not say why the second copy was left, and for which conversion: %v", left)
+	}
 	for _, id := range []string{convFirst, convSecond} {
 		if a := u.asset(t, id); a.IsTrashed || a.OriginalMimeType != "image/jxl" {
 			t.Errorf("the conversion %s was touched: %+v", id, a)
@@ -633,6 +639,22 @@ func TestLibrarySecondCopies(t *testing.T) {
 	if a := u.asset(t, convFirst); a.IsTrashed {
 		t.Errorf("the conversion was trashed: %+v", a)
 	}
+	// Why the favorite was left is said once, not at every start.
+	if left := secondCopiesLeft(log, favorite.ID); len(left) != 1 {
+		t.Errorf("%d entries about the second copy left for the user, want 1: %v", len(left), left)
+	}
+}
+
+// secondCopiesLeft returns the audit log entries that say a second copy was
+// left for the user.
+func secondCopiesLeft(log []map[string]any, assetID string) []map[string]any {
+	var out []map[string]any
+	for _, e := range log {
+		if e["event"] == "second_copy_left" && e["asset"] == assetID {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Library mode is driven by tags in Immich: the real tag API, the search by

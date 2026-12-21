@@ -401,6 +401,16 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 			}
 		}
 	}
+	// The status tags first, the convert tags after: an asset that gets one
+	// and loses the other in the same breath (a tagged second copy left for
+	// review) must not end up with neither. Immich writes each change of an
+	// asset's tags to its sidecar in a job of its own and then takes the
+	// asset's tags from the sidecar: when two such jobs run at once and the
+	// one that read the tags first writes last, its list is what stays. In
+	// this order that list has the status tag either way; at worst it still
+	// has the convert tag too, and the next pass removes it again.
+	change(true, TagFailed, failed)
+	change(true, TagReview, review)
 	tags := make([]string, 0, len(rt.convertTagged))
 	for v := range rt.convertTagged {
 		tags = append(tags, v)
@@ -423,8 +433,6 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 		}
 		change(false, v, settled)
 	}
-	change(true, TagFailed, failed)
-	change(true, TagReview, review)
 	return errors.Join(errs...)
 }
 

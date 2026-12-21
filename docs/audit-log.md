@@ -34,6 +34,7 @@ It records what happened to your files, and only that. Requests that are only pa
 | `library` | `kept` | looked at and left as it is |
 | `library` | `verify_failed`, `rolled_back`, `failed` | a replacement was abandoned and the original left untouched; `differences` lists what did not match |
 | `library` | `second_copy_trashed` | an original that was uploaded again after its conversion was moved to the trash; `new_asset` is the conversion. |
+| `library` | `second_copy_left` | such an upload was left where it is and tagged `review`, because it has something the conversion lacks; `detail` says what, `new_asset` is the conversion |
 | `library` | `finalized` | an interrupted replacement from an earlier run was completed |
 | `library` | `run_started`, `run_finished` | one batch of work (what was tagged, or an upload to check), with a summary of counts and bytes |
 | `library` | `tag_added`, `tag_removed` | a tag (`detail`) was added to or removed from an asset: `convert` removed once it was acted on, `failed` or `review` added |

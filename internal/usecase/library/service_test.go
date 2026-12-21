@@ -1560,6 +1560,26 @@ func TestSecondCopyWithSomethingOfItsOwnIsLeftForTheUser(t *testing.T) {
 			if again.IsTrashed || sum.SecondCopies != 0 {
 				t.Fatalf("the second copy was trashed: %+v", sum)
 			}
+			if name == "converted asset trashed during the run" {
+				return // not left for the user: a later run decides
+			}
+			// The audit log says what it has, and of which conversion it is
+			// a copy; once, however often it is looked at.
+			if _, err := h.run(); err != nil {
+				t.Fatal(err)
+			}
+			var left []Entry
+			for _, e := range h.entries() {
+				if e.Event == "second_copy_left" {
+					left = append(left, e)
+				}
+			}
+			if len(left) != 1 || left[0].Asset != again.ID || left[0].NewAsset != conv.ID || left[0].Detail == "" {
+				t.Errorf("second_copy_left entries = %+v, want one for %s naming %s", left, again.ID, conv.ID)
+			}
+			if !h.im.hasTag(again, TagReview) {
+				t.Errorf("the second copy is not tagged %s", TagReview)
+			}
 		})
 	}
 }
