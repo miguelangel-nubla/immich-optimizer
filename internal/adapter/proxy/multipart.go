@@ -143,6 +143,12 @@ func (s *Server) runJob(ctx context.Context, j *job, spec jobSpec) jobResult {
 	if name := fields[nameField]; name != "" && len(targets) == 1 {
 		if _, base := splitClientFilename(name); base != "" {
 			targets[0].fileName, targets[0].named = base, true
+			// The tasks are chosen by the extension of the file on disk:
+			// it has to be that of the name the file is converted under.
+			if err := targets[0].renameFor(base); err != nil {
+				s.logger.Printf("Proxy job %s: %v", j.id, err)
+				return resultFromError(err)
+			}
 		}
 	}
 
@@ -275,16 +281,43 @@ func splitClientFilename(raw string) (dir, base string) {
 	return dir, base
 }
 
+// tempExt is the extension a temporary copy of a file with this name gets.
+func tempExt(name string) string {
+	ext := filepath.Ext(name)
+	if strings.ContainsAny(ext, `/\*`) || len(ext) > 32 {
+		return ""
+	}
+	return ext
+}
+
+// renameFor gives the spooled file the extension of name, when it has
+// another: the file part of the mobile app's background upload may be named
+// after a temporary export.
+func (t *targetPart) renameFor(name string) error {
+	ext := tempExt(name)
+	if ext == filepath.Ext(t.srcPath) {
+		return nil
+	}
+	// A new unique name, taken by creating it: nothing else can be there.
+	dst, err := os.CreateTemp(filepath.Dir(t.srcPath), "io-proxy-src-*"+ext)
+	if err != nil {
+		return fmt.Errorf("create temp src file: %w", err)
+	}
+	_ = dst.Close()
+	if err := os.Rename(t.srcPath, dst.Name()); err != nil {
+		_ = os.Remove(dst.Name())
+		return fmt.Errorf("rename temp src file: %w", err)
+	}
+	t.srcPath = dst.Name()
+	return nil
+}
+
 func extractPart(part *multipart.Part, idx int) (*targetPart, error) {
 	// Deliver exactly the name Go's multipart parser reports (as before the
 	// engine refactor); only the directory part is taken from the raw value.
 	dir, _ := splitClientFilename(rawFileName(part))
 	name := part.FileName()
-	ext := filepath.Ext(name)
-	if strings.ContainsAny(ext, `/\*`) || len(ext) > 32 {
-		ext = ""
-	}
-	src, err := os.CreateTemp("", "io-proxy-src-*"+ext)
+	src, err := os.CreateTemp("", "io-proxy-src-*"+tempExt(name))
 	if err != nil {
 		return nil, fmt.Errorf("create temp src file: %w", err)
 	}
