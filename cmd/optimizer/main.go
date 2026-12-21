@@ -183,9 +183,6 @@ func isWithin(parent, child string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// readSecretFile reads a secret value from path (Docker secrets style),
-// stripping a single trailing newline. Errors name the setting and the path,
-// never the file contents.
 // bundledProfilesDir holds the profiles that come with the image.
 var bundledProfilesDir = "/etc/immich-optimizer/bundled-configs"
 
@@ -238,6 +235,9 @@ func splitKeys(v string) []string {
 	return keys
 }
 
+// readSecretFile reads a secret value from path (Docker secrets style),
+// stripping a single trailing newline. Errors name the setting and the path,
+// never the file contents.
 func readSecretFile(name, path string) (string, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- path is operator-supplied configuration
 	if err != nil {

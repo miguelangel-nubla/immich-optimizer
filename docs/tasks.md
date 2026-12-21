@@ -18,7 +18,7 @@ tasks:
 
 ## How a file is handled
 
-**1. The file's extension selects the tasks.** Every task that lists the extension is a candidate, in the order the tasks appear in the file. A task with an empty command (upload as it is) is always the last one tried.
+**1. The file's extension selects the tasks.** Every task that lists the extension is a candidate, in the order the tasks appear in the file. A task with an empty command (upload as it is) ends the list: no task after it is tried, so put it last.
 
 **2. The candidates run in turn, until one makes the file smaller.** The next one is tried when a task:
 

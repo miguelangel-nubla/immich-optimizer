@@ -32,7 +32,7 @@ QUOTED="$(printf '%q ' "${ARGS[@]}")"
 docker run --rm --init --cpus "${IO_TEST_CPUS:-2}" --memory "${IO_TEST_MEMORY:-2g}" \
   -v "$PWD:/src:ro" -v io-test-gomod:/go/pkg/mod -v io-test-gocache:/cache \
   -e GOFLAGS=-buildvcs=false -e "TEST_ARGS=$QUOTED" \
-  "golang:${GO_VERSION%.*}" bash -c '
+  "golang:${GO_VERSION}" bash -c '
     set -e
     useradd -m -s /bin/bash tester 2>/dev/null || true
     chown -R tester /go/pkg/mod /cache
