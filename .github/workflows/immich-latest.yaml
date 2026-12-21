@@ -129,21 +129,23 @@ jobs:
       pull-requests: write
       actions: write
     steps:
+      # The token stays out of the checkout: the steps that run code from the
+      # repository (the script, the contract test) have no write access.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
 
-      - name: Open a pull request that moves the pin
+      - name: Is the release newer than the pinned one?
+        id: check
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           pinned="$(scripts/bump-immich.sh current)"
           if [ "$(printf '%s\n%s\n' "$pinned" "$TAG" | sort -V | tail -n1)" = "$pinned" ]; then
@@ -155,18 +157,36 @@ jobs:
             echo "The branch $branch is already there."
             exit 0
           fi
-          scripts/bump-immich.sh "$TAG"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Move the pin
+        if: steps.check.outputs.branch
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: scripts/bump-immich.sh "$TAG"
+
+      - name: Open a pull request
+        if: steps.check.outputs.branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PINNED: ${{ steps.check.outputs.pinned }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh auth setup-git
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -q -c "$branch"
+          git switch -q -c "$BRANCH"
           git commit -q -a -m "test: the tests run against Immich $TAG"
-          git push -q origin "$branch"
+          git push -q origin "$BRANCH"
           {
-            echo "Immich $TAG is out, and newer than $pinned, which the tests run against."
+            echo "Immich $TAG is out, and newer than $PINNED, which the tests run against."
             echo
             echo "The API contract check and the end-to-end tests passed with it: $RUN_URL"
             echo
             echo "Made by \`scripts/bump-immich.sh $TAG\`. CI was started on this branch: the Android app of $TAG is tested there for the first time."
           } >"$RUNNER_TEMP/body.md"
-          gh pr create --base dev --head "$branch" --title "test: the tests run against Immich $TAG" --body-file "$RUNNER_TEMP/body.md"
-          gh workflow run ci.yaml --ref "$branch"
+          gh pr create --base dev --head "$BRANCH" --title "test: the tests run against Immich $TAG" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yaml --ref "$BRANCH"
