@@ -638,6 +638,21 @@ func (f *fakeImmich) Delete(_ context.Context, ids []string) error {
 		}
 		a.deleted = true
 		f.calls = append(f.calls, "delete:"+id)
+		// As Immich does: a stack whose cover is deleted gets another member
+		// as its cover, whichever it finds first. Here, the last one added.
+		if a.StackID != "" && a.StackPrimaryID == a.ID {
+			next := ""
+			for _, oid := range f.order {
+				if o := f.assets[oid]; o.StackID == a.StackID && !o.deleted && !o.IsTrashed {
+					next = oid
+				}
+			}
+			for _, o := range f.assets {
+				if o.StackID == a.StackID {
+					o.StackPrimaryID = next
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -1159,6 +1174,52 @@ func TestInterruptedBeforeTrashIsCompletedByNextRun(t *testing.T) {
 		if u < d {
 			t.Errorf("conversion started before the unfinished copy was settled: %v", h.im.calls)
 		}
+	}
+}
+
+// A replacement that is undone gives the stack its cover back: the copy is
+// the cover by then, and when it is deleted Immich makes another member the
+// cover, not the original.
+func TestRollbackGivesTheStackItsCoverBack(t *testing.T) {
+	h := newHarness(t)
+	old := richAsset(h)
+	other := h.im.add("IMG_2.jpg", photo(2))
+	other.StackID, other.StackPrimaryID = old.StackID, old.ID
+	h.im.failCall["Trash"] = immichSaysNo{}
+
+	sum, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.RolledBack != 2 || old.IsTrashed || old.deleted {
+		t.Fatalf("summary = %+v, original trashed %v deleted %v", sum, old.IsTrashed, old.deleted)
+	}
+	if old.StackPrimaryID != old.ID || other.StackPrimaryID != old.ID {
+		t.Errorf("the cover of the stack is %s, want the original %s: %v", old.StackPrimaryID, old.ID, h.im.calls)
+	}
+}
+
+// The same for the copy an interrupted run left behind as the cover.
+func TestUnfinishedCopyGivesTheStackItsCoverBack(t *testing.T) {
+	h := newHarness(t)
+	old := richAsset(h)
+	other := h.im.add("IMG_2.jpg", photo(2))
+	n := pendingCopy(h, old)
+	h.im.onUpload(n)
+	for _, a := range []*fakeAsset{old, other, n} {
+		a.StackID, a.StackPrimaryID = "stack-1", n.ID
+	}
+	// Nothing is replaced afterwards: the stack is as the removal left it.
+	h.im.failCall["Trash"] = immichSaysNo{}
+
+	if _, err := h.run(); err != nil {
+		t.Fatal(err)
+	}
+	if !n.deleted || old.IsTrashed || old.deleted {
+		t.Fatalf("copy deleted %v, original trashed %v deleted %v: %v", n.deleted, old.IsTrashed, old.deleted, h.im.calls)
+	}
+	if old.StackPrimaryID != old.ID || other.StackPrimaryID != old.ID {
+		t.Errorf("the cover of the stack is %s, want the original %s: %v", old.StackPrimaryID, old.ID, h.im.calls)
 	}
 }
 

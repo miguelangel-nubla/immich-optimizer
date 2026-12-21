@@ -351,6 +351,53 @@ func TestLibraryFinishesAnInterruptedReplacement(t *testing.T) {
 			t.Error("assets changed while finalizing")
 		}
 	})
+
+	// The interrupted run had made its copy the cover of the original's
+	// stack. Immich gives a stack whose cover is deleted to another of its
+	// photos, so the cover goes back to the original before the copy goes.
+	t.Run("the unfinished copy is the cover of a stack", func(t *testing.T) {
+		u := newUser(t)
+		// The original is uploaded last: the other two are the ones Immich
+		// finds first.
+		b := u.add(t, "photo.png", nil)
+		c := u.add(t, "plain.jpg", nil)
+		a := u.add(t, "photo.jpg", nil)
+		var stack struct {
+			ID             string `json:"id"`
+			PrimaryAssetID string `json:"primaryAssetId"`
+			Assets         []struct {
+				ID string `json:"id"`
+			} `json:"assets"`
+		}
+		must(t, u.key, http.MethodPost, "/stacks", map[string]any{"assetIds": []string{a.ID, b.ID, c.ID}}, &stack)
+		status, out := u.upload(t, immichURL, jxl, "photo.jxl", map[string]string{
+			"metadata": `[{"key":"immich-optimizer","value":{"v":1,"original":{"sha1":"` + hexChecksum(t, a.Checksum) + `","size":1},"conversion":{"source":"library","task":{"name":"jpeg-xl"}},"library":{"replaces":"` + a.ID + `","state":"pending"}}}]`})
+		if status != http.StatusCreated {
+			t.Fatalf("seeding the pending copy: %d %s", status, out["_body"])
+		}
+		pending := u.waitReady(t, out["id"])
+		must(t, u.key, http.MethodPut, "/assets/copy", map[string]any{"sourceId": a.ID, "targetId": pending.ID}, nil)
+		must(t, u.key, http.MethodPatch, "/stacks/"+stack.ID, map[string]any{"primaryAssetId": pending.ID}, nil)
+		if s := u.asset(t, a.ID).Stack; s == nil || s.ID != stack.ID || s.PrimaryAssetID != pending.ID {
+			t.Fatalf("test setup incomplete: the stack of the original is %+v", s)
+		}
+
+		// Nothing is tagged: the copy is removed and nothing is converted.
+		code, logs, log := runLibrary(t, u, sharedDir(t), map[string]string{"E2E_TAGS": "own"})
+		if code != 0 {
+			t.Fatalf("library run exited %d:\n%s", code, logs)
+		}
+		if !contains(events(log, a.ID), "rolled_back") {
+			t.Fatalf("the unfinished copy was not removed: %v\n%s", events(log, ""), logs)
+		}
+		eventually(t, time.Minute, "Immich to delete the unfinished copy", func() bool {
+			return call(t, u.key, http.MethodGet, "/assets/"+pending.ID, nil, nil) >= 400
+		})
+		must(t, u.key, http.MethodGet, "/stacks/"+stack.ID, nil, &stack)
+		if stack.PrimaryAssetID != a.ID || len(stack.Assets) != 3 {
+			t.Errorf("the stack's cover is %s and it has %d photos, want the original %s and 3", stack.PrimaryAssetID, len(stack.Assets), a.ID)
+		}
+	})
 }
 
 // replacedBy returns the id of the copy that replaced an original, from the log.

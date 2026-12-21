@@ -737,6 +737,16 @@ func (s *Service) secondCopy(ctx context.Context, listed entity.LibraryAsset, co
 	return s.record(Entry{Event: "second_copy_trashed", Asset: old.ID, File: old.OriginalFileName, NewAsset: convertedID, OriginalBytes: old.Size, OriginalSHA1: old.Checksum})
 }
 
+// giveStackBack makes an original the cover of its stack again, before the
+// copy that took its place is deleted: Immich gives a stack whose cover is
+// deleted to whichever other member it finds first. Not being able to is no
+// reason to keep the copy: it is said, and the copy is deleted all the same.
+func (s *Service) giveStackBack(ctx context.Context, stackID, originalID string) {
+	if err := s.api.SetStackPrimary(ctx, stackID, originalID); err != nil && s.log != nil {
+		s.log.Warnf("Library: could not make %s the cover of its stack again (%v): look at the stack in Immich", originalID, err)
+	}
+}
+
 // work reads a candidate in full and replaces it.
 func (s *Service) work(ctx context.Context, listed entity.LibraryAsset, items []entity.MetadataItem, t *tally) error {
 	if err := s.asked(ctx, listed.ID); err != nil {
@@ -952,6 +962,10 @@ func (s *Service) replace(ctx context.Context, old *entity.LibraryAsset, oldItem
 		}
 		rb := entry
 		rb.Event, rb.NewAsset, rb.Detail = "rolled_back", newID, err.Error()
+		// The copy may be the cover of the original's stack by now.
+		if old.StackID != "" && old.StackPrimaryID == old.ID {
+			s.giveStackBack(context.WithoutCancel(ctx), old.StackID, old.ID)
+		}
 		if derr := s.api.Delete(context.WithoutCancel(ctx), []string{newID}); derr != nil {
 			rb.Event = "rollback_failed"
 			rb.Detail = fmt.Sprintf("%v; and deleting the new asset failed: %v. A later check will settle it.", err, derr)
@@ -1560,6 +1574,10 @@ func (s *Service) resumePending(ctx context.Context, pending entity.LibraryAsset
 	case gone:
 		t.item.review = true
 		return s.finalize(ctx, pending, m, t, "its original went to the trash before this copy was verified: check that nothing is missing from it")
+	}
+	// The interrupted run had made the copy the cover of the original's stack.
+	if old.StackID != "" && old.StackPrimaryID == pending.ID {
+		s.giveStackBack(ctx, old.StackID, old.ID)
 	}
 	if err := s.api.Delete(ctx, []string{pending.ID}); err != nil {
 		return fmt.Errorf("removing the unfinished copy %s: %w", pending.ID, err)
