@@ -252,6 +252,13 @@ type errUnsettled struct{ err error }
 func (e *errUnsettled) Error() string { return e.err.Error() }
 func (e *errUnsettled) Unwrap() error { return e.err }
 
+// refused reports whether err is Immich's refusal of a request (a 4xx
+// answer): the one failure after which it is certain Immich did not do it.
+func refused(err error) bool {
+	var r interface{ Refused() bool }
+	return errors.As(err, &r) && r.Refused()
+}
+
 // pendingMarkLeft is the detail of a "replaced" log entry whose copy still
 // carries the pending mark, so that it is looked at again.
 const pendingMarkLeft = "the pending mark on the new asset could not be cleared yet"
@@ -1124,8 +1131,13 @@ func (s *Service) finish(ctx context.Context, old *entity.LibraryAsset, oldAlbum
 		switch {
 		case rerr == nil && now.IsTrashed:
 			return nil
-		case rerr == nil:
+		case rerr == nil && refused(err):
 			return fmt.Errorf("moving the original to the trash: %w", err)
+		case rerr == nil:
+			// Nor does "not in the trash yet" say it will not get there:
+			// Immich may still be at it after a timeout, or behind a
+			// reverse proxy that gave up waiting. Only its refusal does.
+			return &errUnsettled{fmt.Errorf("moving the original to the trash: %w; Immich did not say whether it will. The copy %s is left unfinished and is settled at a later check", err, newID)}
 		default:
 			return &errUnsettled{fmt.Errorf("moving the original to the trash: %w; and it could not be read to see whether it is there (%w). The copy %s is left unfinished and is settled at a later check", err, rerr, newID)}
 		}

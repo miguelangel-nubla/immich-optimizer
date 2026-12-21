@@ -898,6 +898,43 @@ func TestReplaceCarriesEverythingOverThenTrashes(t *testing.T) {
 	}
 }
 
+// immichSaysNo is Immich saying no to a request.
+type immichSaysNo struct{}
+
+func (immichSaysNo) Error() string { return "refused" }
+func (immichSaysNo) Refused() bool { return true }
+
+// A trash call that fails without Immich refusing it may still happen: the
+// verified copy is not deleted, and a later check completes the swap.
+func TestTrashWithoutAClearAnswerKeepsTheVerifiedCopy(t *testing.T) {
+	h := newHarness(t)
+	old := richAsset(h)
+	h.im.failCall["Trash"] = errors.New("timeout")
+	sum, err := h.run()
+	if err != nil || sum.Replaced != 0 || sum.RolledBack != 0 {
+		t.Fatalf("summary = %+v, err %v", sum, err)
+	}
+	var copyAsset *fakeAsset
+	for _, a := range h.im.assets {
+		if a.ID != old.ID {
+			copyAsset = a
+		}
+	}
+	if copyAsset == nil || copyAsset.deleted || old.IsTrashed {
+		t.Fatalf("copy %+v, original trashed %v", copyAsset, old.IsTrashed)
+	}
+	delete(h.im.failCall, "Trash")
+	if _, err := h.run(); err != nil {
+		t.Fatal(err)
+	}
+	if !old.IsTrashed || copyAsset.deleted || copyAsset.IsTrashed {
+		t.Errorf("after the later check: original trashed %v, copy deleted %v", old.IsTrashed, copyAsset.deleted)
+	}
+	if m := h.marker(copyAsset.ID); m == nil || m.Unfinished() {
+		t.Errorf("the copy's marker is not final: %+v", m)
+	}
+}
+
 // Any mismatch after the upload removes the new asset and leaves the original
 // exactly as it was.
 func TestMismatchRollsBack(t *testing.T) {
@@ -933,7 +970,7 @@ func TestMismatchRollsBack(t *testing.T) {
 			}
 		},
 		"trash fails": func(h *harness) {
-			h.im.failCall["Trash"] = errors.New("boom")
+			h.im.failCall["Trash"] = immichSaysNo{}
 		},
 	}
 	for name, setup := range cases {

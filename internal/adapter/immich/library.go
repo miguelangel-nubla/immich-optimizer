@@ -124,6 +124,10 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("immich %s %s: status %d: %s", e.method, e.path, e.status, e.body)
 }
 
+// Refused reports whether Immich said no to the request, as opposed to
+// failing at it: after a refusal it is certain that nothing was done.
+func (e *apiError) Refused() bool { return e.status >= 400 && e.status < 500 }
+
 // call sends a JSON request and decodes a JSON answer into out (when not nil).
 func (c *LibraryClient) call(ctx context.Context, method, path string, body, out any) error {
 	var r io.Reader
