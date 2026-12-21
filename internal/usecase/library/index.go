@@ -45,6 +45,8 @@ type logIndex struct {
 	// lastLibrary is the time of the newest entry library mode wrote for
 	// this user: it was running then.
 	lastLibrary time.Time
+	// lastChecked is the time of the newest "uploads_checked" among them.
+	lastChecked time.Time
 	// known says the log holds anything library mode can go by: a
 	// conversion, a replacement, or a full read.
 	known bool
@@ -122,6 +124,9 @@ func (x *logIndex) add(line []byte) {
 			}
 		case eventUploadsChecked:
 			clear(x.uploading)
+			if e.Time.After(x.lastChecked) {
+				x.lastChecked = e.Time
+			}
 		case "uploaded":
 			delete(x.uploading, conv)
 			if e.NewAsset != "" {
@@ -164,11 +169,17 @@ func (x *logIndex) remember(originals map[string]string) {
 	}
 }
 
-// lastSeen is when library mode last wrote to the log for this user; zero
-// when it never did.
+// lastSeen is up to when the log says uploads were looked at for this user;
+// zero when it says nothing. That is the last "uploads_checked": a later
+// entry of another kind only shows that library mode was running, and an
+// upload announced while it was busy converting had not been looked at yet.
+// A log from before that entry existed has only the other kind.
 func (x *logIndex) lastSeen() time.Time {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if !x.lastChecked.IsZero() {
+		return x.lastChecked
+	}
 	return x.lastLibrary
 }
 

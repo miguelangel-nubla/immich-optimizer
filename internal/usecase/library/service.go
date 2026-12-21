@@ -150,9 +150,11 @@ type Service struct {
 	// uploadsChecked is up to when new uploads have been looked at for
 	// second copies, while Serve runs.
 	uploadsChecked time.Time
-	conv           port.CheckingConverter
-	log            *logger.Logger
-	journal        *audit.Log
+	// uploadsLogged is when the log was last told so.
+	uploadsLogged time.Time
+	conv          port.CheckingConverter
+	log           *logger.Logger
+	journal       *audit.Log
 
 	// memories says, for this run, which memories each asset is in.
 	memories map[string][]string

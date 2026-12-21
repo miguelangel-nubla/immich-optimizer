@@ -90,6 +90,31 @@ not json at all
 // Several users share one audit log: each one's index takes its own entries
 // and those without a user (proxy and watcher conversions), never another
 // user's.
+// Uploads were looked at up to the last "uploads_checked": entries written
+// after it, while a long pass ran, do not say the uploads of that time were.
+func TestLogIndexLastSeenIsTheLastUploadCheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	x := newLogIndex(path, "")
+	writeLog(t, path, `{"time":"2026-01-01T10:00:00Z","source":"library","event":"replaced","asset":"o1","new_asset":"n1","original_sha1":"aa"}
+`)
+	if err := x.refresh(); err != nil {
+		t.Fatal(err)
+	}
+	// A log from before the entry existed: when library mode last wrote.
+	if got := x.lastSeen(); !got.Equal(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("without a check: %v", got)
+	}
+	writeLog(t, path, `{"time":"2026-01-01T11:00:00Z","source":"library","event":"uploads_checked"}
+{"time":"2026-01-01T16:00:00Z","source":"library","event":"replaced","asset":"o2","new_asset":"n2","original_sha1":"bb"}
+`)
+	if err := x.refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.lastSeen(); !got.Equal(time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)) {
+		t.Errorf("lastSeen = %v, want the check at 11:00", got)
+	}
+}
+
 func TestLogIndexPerUser(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	writeLog(t, path, `{"source":"proxy","event":"uploaded","asset":"p1","outcome":"optimized","original_sha1":"aaaa"}

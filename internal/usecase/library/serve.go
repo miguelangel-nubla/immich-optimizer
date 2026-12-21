@@ -36,7 +36,7 @@ var retryDelay = 30 * time.Second
 // converted into what, comes from the audit log; only when the log knows
 // nothing is the whole library read (see Run).
 func (s *Service) Serve(ctx context.Context, events port.LibraryEvents) error {
-	defer func() { s.idx, s.uploadsChecked = nil, time.Time{} }()
+	defer func() { s.idx, s.uploadsChecked, s.uploadsLogged = nil, time.Time{}, time.Time{} }()
 	defer s.cfg.Users.release(s)
 
 	// Start: retried until Immich answers.
@@ -122,12 +122,7 @@ func (s *Service) Serve(ctx context.Context, events port.LibraryEvents) error {
 		case <-safety.C:
 			// Also what a replacement left unfinished since the start, and
 			// uploads whose event did not arrive.
-			if err = s.pendingPass(ctx, me); err == nil {
-				err = s.taggedPass(ctx, me)
-			}
-			if err == nil {
-				err = s.recentPass(ctx, me)
-			}
+			err = s.settle(ctx, me, false)
 		case <-recheck:
 			err = s.recentPass(ctx, me)
 		case u := <-uploads:
@@ -186,8 +181,7 @@ func (s *Service) start(ctx context.Context, me *string) error {
 		if err := s.idx.refresh(); err != nil && s.log != nil {
 			s.log.Warnf("Library: could not read the audit log (%v); reading the whole library instead", err)
 		}
-		// Uploads have been looked at for as long as library mode ran,
-		// which the log shows.
+		// Up to when uploads were looked at is in the log.
 		s.uploadsChecked = s.idx.lastSeen()
 	}
 	if err := s.tidyTags(ctx); err != nil {
@@ -202,23 +196,41 @@ func (s *Service) start(ctx context.Context, me *string) error {
 		}
 		return err
 	}
-	if err := s.pendingPass(ctx, id); err != nil {
-		return err
-	}
-	if err := s.taggedPass(ctx, id); err != nil {
-		return err
-	}
-	if err := s.recentPass(ctx, id); err != nil {
-		return err
-	}
-	// So that the next start knows from when to look, also when nothing
-	// else is written for a long time.
-	return s.record(Entry{Event: eventUploadsChecked})
+	return s.settle(ctx, id, true)
 }
 
-// eventUploadsChecked is logged at startup, once the uploads made while
-// library mode was not running have been looked at.
+// settle is the whole round: what a replacement left unfinished, the
+// uploads whose event did not arrive, and what is tagged.
+//
+// When the uploads have been looked at, the log is told (always, or once
+// every uploadsLoggedEvery): the next start looks from the last such entry.
+// It is written before anything is converted, because it also says that
+// the uploads the log shows as started have been looked for, which must
+// not cover the ones started by the tagged pass below.
+func (s *Service) settle(ctx context.Context, me string, always bool) error {
+	if err := s.pendingPass(ctx, me); err != nil {
+		return err
+	}
+	if err := s.recentPass(ctx, me); err != nil {
+		return err
+	}
+	if always || time.Since(s.uploadsLogged) >= uploadsLoggedEvery {
+		if err := s.record(Entry{Event: eventUploadsChecked}); err != nil {
+			return err
+		}
+		s.uploadsLogged = time.Now()
+	}
+	return s.taggedPass(ctx, me)
+}
+
+// eventUploadsChecked is logged once the uploads have been looked at for
+// second copies: at startup, for the ones made while library mode was not
+// running, and from time to time after that.
 const eventUploadsChecked = "uploads_checked"
+
+// uploadsLoggedEvery is how often that is logged while library mode runs.
+// Only how far back the next start looks depends on it.
+const uploadsLoggedEvery = time.Hour
 
 // uploadCheckMargin is how far before the last check recentPass looks: the
 // clocks of Immich and the optimizer may differ, and an upload takes a
