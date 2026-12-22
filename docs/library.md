@@ -104,7 +104,7 @@ For example, versions before 0.4 did not mark what they converted. If your earli
 
 **The `immich-optimizer` tags belong to the optimizer.** At every start, library mode creates the ones it uses and deletes the ones it does not, such as tags of an earlier version or of a profile you removed, so the tag picker only offers what works. A tag that some photos still have is not deleted, since that would silently drop what was asked of them: the log names it and how many photos have it. Photos in the trash count; photos in the locked folder do not, because Immich does not show them to an API key. Every tag library mode adds, removes, creates or deletes is in the [audit log](audit-log.md).
 
-**A tagged asset that is not converted** was skipped for a reason, which the log gives. The cases are listed in [What is skipped](library-details.md#what-is-skipped).
+**A tagged asset that is not converted** was skipped for a reason, which the log gives when it removes the tag. The cases are listed in [What is skipped](library-details.md#what-is-skipped).
 
 ### Converting again
 

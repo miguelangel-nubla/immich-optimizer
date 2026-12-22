@@ -18,6 +18,7 @@ import (
 
 	"github.com/miguelangel-nubla/immich-optimizer/internal/audit"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
+	"github.com/miguelangel-nubla/immich-optimizer/internal/logger"
 )
 
 const me = "user-1"
@@ -824,6 +825,7 @@ type harness struct {
 	conv    *fakeConv
 	logPath string
 	cfg     Config
+	log     *logger.Logger // what the service logs to; nothing when nil
 }
 
 func newHarness(t *testing.T) *harness {
@@ -842,7 +844,7 @@ func (h *harness) run() (Summary, error) {
 	defer j.Close()
 	h.im.settle()
 	defer h.im.settle()
-	return New(h.cfg, h.im, h.conv, j, nil).Run(context.Background())
+	return New(h.cfg, h.im, h.conv, j, h.log).Run(context.Background())
 }
 
 // entries returns the parsed audit log.

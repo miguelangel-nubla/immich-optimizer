@@ -1,11 +1,14 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/port"
+	"github.com/miguelangel-nubla/immich-optimizer/internal/logger"
+	"log"
 	"slices"
 	"strings"
 	"testing"
@@ -176,6 +179,43 @@ func TestTaggedTypeWithoutATaskLosesTheTag(t *testing.T) {
 	h.im.tag(a, TagConvert)
 	if sum, err := h.run(); err != nil || sum.Skipped != 1 || h.im.hasTag(a, TagConvert) {
 		t.Fatalf("%+v, %v, tags %v", sum, err, a.TagIDs)
+	}
+}
+
+// A tagged asset that is settled without a conversion loses its tag, and the
+// log says why at its usual level: nothing else tells the person who tagged
+// it. A skip that is met again at every pass, or that nobody asked for, is
+// only said at debug level.
+func TestSettledSkipOfATaggedAssetIsLoggedWithItsReason(t *testing.T) {
+	logged := func(level string) string {
+		h := tagged(t)
+		var out bytes.Buffer
+		h.log = logger.NewWithLevel(log.New(&out, "", 0), level, "")
+		settled := h.im.add("notes.txt", photo(1))
+		h.im.tag(settled, TagConvert)
+		later := h.im.add("IMG_2.jpg", photo(2))
+		later.IsOffline = true
+		h.im.tag(later, TagConvert)
+		h.im.add("IMG_3.jpg", photo(3))
+		if sum, err := h.run(); err != nil || sum.Replaced != 0 || h.im.hasTag(settled, TagConvert) || !h.im.hasTag(later, TagConvert) {
+			t.Fatalf("%+v, %v, tags %v and %v", sum, err, settled.TagIDs, later.TagIDs)
+		}
+		return out.String()
+	}
+	info := logged("info")
+	if !strings.Contains(info, "skipping notes.txt") || !strings.Contains(info, "no task handles this file type") || strings.Contains(info, "[DEBUG]") {
+		t.Errorf("the log does not say why the tagged asset was not converted:\n%s", info)
+	}
+	for _, name := range []string{"IMG_2.jpg", "IMG_3.jpg"} {
+		if strings.Contains(info, name) {
+			t.Errorf("the log names %s, which keeps its tag or was never tagged:\n%s", name, info)
+		}
+	}
+	debug := logged("debug")
+	for _, name := range []string{"notes.txt", "IMG_2.jpg", "IMG_3.jpg"} {
+		if !strings.Contains(debug, "skipping "+name) {
+			t.Errorf("the debug log does not name %s:\n%s", name, debug)
+		}
 	}
 }
 

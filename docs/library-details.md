@@ -106,7 +106,7 @@ If the copy differs from the original in anything of the first table, it is dele
 
 ## What is skipped
 
-Library mode only looks at what is tagged to be converted. A tagged asset is still left exactly as it is in the cases below. The log says why, and those marked 📝 also get an [audit log](audit-log.md) entry.
+Library mode only looks at what is tagged to be converted. A tagged asset is still left exactly as it is in the cases below. The log says why: once, when the tag is removed, and only at the `debug` log level for an asset that keeps its tag, since that one is looked at again at every batch. Those marked 📝 also get an [audit log](audit-log.md) entry.
 
 ### The `convert` tag is removed
 

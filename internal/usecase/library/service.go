@@ -387,7 +387,16 @@ func (s *Service) pass(ctx context.Context, me string, rt *runTags, assets []ent
 			it.Status, it.Reason = statusSkipped, sk.reason
 			it.retry, it.review = it.retry || sk.retry, it.review || sk.review
 			if s.log != nil {
-				s.log.Debugf("Library: skipping %s (%s): %s", a.OriginalFileName, a.ID, sk.reason)
+				// Said where everyone reads it when a person tagged the
+				// asset and this settles it: its tag comes off, and nothing
+				// else tells them why nothing was converted. The other
+				// skips nobody asked for, or they are met again at every
+				// pass for as long as the tag stays.
+				say := s.log.Debugf
+				if _, asked := rt.convert[a.ID]; asked && !it.retry {
+					say = s.log.Printf
+				}
+				say("Library: skipping %s (%s): %s", a.OriginalFileName, a.ID, sk.reason)
 			}
 		default:
 			sum.Failed++
