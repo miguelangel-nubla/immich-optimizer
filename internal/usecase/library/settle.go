@@ -2,7 +2,10 @@ package library
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
 )
 
 // Immich does not finish a change of an asset's tags in the request that
@@ -122,4 +125,50 @@ func (s *Service) tagsSettled(ctx context.Context, ids ...string) error {
 		}
 		pause = min(pause*2, s.cfg.PollInterval)
 	}
+}
+
+// Copying an original to its new asset (albums, shared links, stack,
+// sidecar) is not finished in the request either. Immich copies the sidecar
+// file and then reads the new asset again, in a job: only then does the new
+// asset have what the sidecar holds, the original's tags among them. Changing
+// the new asset's tags before that would be a change made while Immich is at
+// another one, and the tags of the sidecar would land on top of it.
+
+// sidecarReadTimeout is how long the optimizer waits for Immich to read a
+// copied sidecar before it goes on anyway. A sidecar that does not hold the
+// original's tags never shows that it was read: there is none when Immich
+// has not got to writing it yet, right after the person tagged the original.
+var sidecarReadTimeout = 30 * time.Second
+
+// sidecarRead waits until the asset has the given tags, which are the ones
+// of the original it was just made a copy of: they come from the copied
+// sidecar, so they show that Immich has read it. It returns the asset as it
+// is then, or as it is after sidecarReadTimeout.
+func (s *Service) sidecarRead(ctx context.Context, id string, tags []string) (*entity.LibraryAsset, error) {
+	start := time.Now()
+	pause := min(s.cfg.PollInterval, 50*time.Millisecond)
+	for len(tags) > 0 {
+		a, err := s.base.GetAsset(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("reading the new asset: %w", err)
+		}
+		if len(minus(tags, a.TagIDs)) == 0 {
+			break
+		}
+		if time.Since(start) >= sidecarReadTimeout {
+			if s.log != nil {
+				s.log.Debugf("Library: the original's tags have not shown on its copy %s after %s; going on", id, sidecarReadTimeout)
+			}
+			break
+		}
+		if err := sleep(ctx, pause); err != nil {
+			return nil, err
+		}
+		pause = min(pause*2, s.cfg.PollInterval)
+	}
+	a, err := s.api.GetAsset(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("reading the new asset: %w", err)
+	}
+	return a, nil
 }

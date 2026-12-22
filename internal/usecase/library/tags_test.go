@@ -644,6 +644,7 @@ func TestTagChangesOfOneAssetWaitForImmich(t *testing.T) {
 // person's, one after the other.
 func TestCarriedOverTagsWaitForImmich(t *testing.T) {
 	h, a := twoConvertTags(t)
+	within(t, &sidecarReadTimeout, 40*time.Millisecond)
 	h.im.onCopy = func(f *fakeImmich) {
 		for _, x := range f.assets {
 			if x.ID != a.ID {
@@ -660,6 +661,80 @@ func TestCarriedOverTagsWaitForImmich(t *testing.T) {
 	}
 	if len(n.TagIDs) != 1 || n.TagIDs[0] != "tag-holiday" {
 		t.Errorf("the copy has the tags %v once Immich is done, want only the person's", n.TagIDs)
+	}
+}
+
+// Immich reads an uploaded file in jobs of its own. A copy onto the new
+// asset while they run makes it read the file once more, and when that read
+// ends first the asset never gets its thumbnail: the copy waits for the
+// upload to be read.
+func TestCopyWaitsUntilImmichHasReadTheUpload(t *testing.T) {
+	h, a := twoConvertTags(t)
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	if n.noThumbnail {
+		t.Error("the original was copied to the new asset while Immich was still reading the upload")
+	}
+}
+
+// What the copied sidecar holds is on the new asset only once Immich has read
+// it, after the copy request. The optimizer waits for that before it touches
+// the copy's tags: the person's tags then came with the sidecar and are not
+// added a second time, and the optimizer's own are there to be removed.
+func TestCopiedSidecarIsReadBeforeTheCopysTagsAreChanged(t *testing.T) {
+	h, a := twoConvertTags(t)
+	h.im.tagCalls = nil
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	var added, removed int
+	for _, c := range h.im.tagCalls {
+		if !strings.HasSuffix(c, ":"+n.ID) {
+			continue
+		}
+		if strings.HasPrefix(c, "tag:") {
+			added++
+		} else {
+			removed++
+		}
+	}
+	if added != 0 || removed != 2 {
+		t.Errorf("tag changes = %v, want the copy's two convert tags removed and nothing added to it", h.im.tagCalls)
+	}
+	if len(n.TagIDs) != 1 || n.TagIDs[0] != "tag-holiday" {
+		t.Errorf("the copy has the tags %v, want only the person's", n.TagIDs)
+	}
+}
+
+// A sidecar that does not bring the original's tags never shows that it was
+// read: the optimizer waits a limited time, then carries the tags over
+// itself.
+func TestCopiedSidecarWaitHasALimit(t *testing.T) {
+	h, a := twoConvertTags(t)
+	h.im.copyDropsTags = true
+	within(t, &sidecarReadTimeout, 40*time.Millisecond)
+	start := time.Now()
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	if took := time.Since(start); took < sidecarReadTimeout || took > 5*time.Second {
+		t.Errorf("the run took %s, want the wait for the sidecar (%s) and little more", took, sidecarReadTimeout)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	if len(n.TagIDs) != 1 || n.TagIDs[0] != "tag-holiday" {
+		t.Errorf("the copy has the tags %v, want only the person's", n.TagIDs)
 	}
 }
 

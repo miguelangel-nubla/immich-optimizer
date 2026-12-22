@@ -43,6 +43,44 @@ type fakeAsset struct {
 	// change of the asset's tags, while it runs.
 	rev    int
 	tagJob *fakeTagJob
+	// reading counts the looks until Immich has read an uploaded file. A
+	// copy onto an asset it is still reading costs the asset its thumbnail
+	// (noThumbnail): it is never ready. copyJob is Immich's reading of a
+	// sidecar that a copy gave the asset, while it runs.
+	reading     int
+	noThumbnail bool
+	copyJob     *fakeCopyJob
+}
+
+// fakeCopyJob is what Immich does after a copy: it reads the copied sidecar,
+// a moment after the request (due), and only then has the target what the
+// sidecar holds. tags is nil when the sidecar brings none.
+type fakeCopyJob struct {
+	description string
+	rating      *float64
+	tags        []string
+	due         time.Time
+}
+
+// copyJobTakes is that moment: long for code that does not wait for it,
+// short for a test.
+const copyJobTakes = 5 * time.Millisecond
+
+// endCopyJob is Immich having read the copied sidecar.
+func (f *fakeImmich) endCopyJob(a *fakeAsset) {
+	j := a.copyJob
+	if j == nil {
+		return
+	}
+	a.copyJob = nil
+	a.Description, a.Rating = j.description, j.rating
+	if j.tags != nil {
+		a.TagIDs = append([]string(nil), j.tags...)
+	}
+	a.rev++
+	if f.onCopy != nil {
+		f.onCopy(f)
+	}
 }
 
 // fakeTagJob is what Immich does after a change of an asset's tags: it takes
@@ -81,7 +119,7 @@ type fakeImmich struct {
 	copyDropsTags bool                                // copy does not bring tags over, as when no sidecar exists
 	onUpload      func(a *fakeAsset)                  // tamper with a freshly uploaded asset
 	beforeTrash   func(f *fakeImmich)                 // runs right before a Trash call is applied
-	onCopy        func(f *fakeImmich)                 // runs once CopyAsset is applied (lock held)
+	onCopy        func(f *fakeImmich)                 // runs once Immich has read a copied sidecar (lock held)
 	onAlbums      func(f *fakeImmich, assetID string) // runs on each Albums call (lock held)
 	failCall      map[string]error                    // method name -> error
 	activity      map[string]int                      // albumID/assetID -> count
@@ -110,11 +148,14 @@ func (a *fakeAsset) endTagJob() {
 	a.rev++
 }
 
-// settle is Immich some time later: its work on every tag change is done.
+// settle is Immich some time later: it has read every upload and every
+// copied sidecar, and its work on every tag change is done.
 func (f *fakeImmich) settle() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, a := range f.assets {
+		a.reading = 0
+		f.endCopyJob(a)
 		a.endTagJob()
 	}
 }
@@ -379,8 +420,16 @@ func (f *fakeImmich) GetAsset(_ context.Context, id string) (*entity.LibraryAsse
 	if err != nil {
 		return nil, err
 	}
-	// Time passes with every look at the asset: Immich's work on a change
-	// of its tags is done at the second one after the change.
+	// Time passes with every look at the asset: Immich has read an upload
+	// at the second one, and its work on a change of the asset's tags is
+	// done at the second one after the change. A copied sidecar it has
+	// read once its moment is over.
+	if a.reading > 0 {
+		a.reading--
+	}
+	if a.copyJob != nil && !time.Now().Before(a.copyJob.due) {
+		f.endCopyJob(a)
+	}
 	if a.tagJob != nil && !f.tagJobsStall {
 		if a.tagJob.reads++; a.tagJob.reads >= 2 || f.tagJobsFast {
 			a.endTagJob()
@@ -396,7 +445,7 @@ func (f *fakeImmich) GetAsset(_ context.Context, id string) (*entity.LibraryAsse
 	for _, face := range a.faces {
 		c.PersonIDs = append(c.PersonIDs, face.PersonID)
 	}
-	if f.neverReady && strings.HasSuffix(a.OriginalFileName, ".jxl") {
+	if a.reading > 0 || a.noThumbnail || f.neverReady && strings.HasSuffix(a.OriginalFileName, ".jxl") {
 		c.Ready = false
 	}
 	return &c, nil
@@ -467,6 +516,7 @@ func (f *fakeImmich) Upload(_ context.Context, u entity.LibraryUpload) (*entity.
 	for _, it := range u.Metadata {
 		a.metadata[it.Key] = it.Value
 	}
+	a.reading = 2
 	f.calls = append(f.calls, "upload:"+a.ID)
 	if f.onUpload != nil {
 		f.onUpload(a)
@@ -494,14 +544,18 @@ func (f *fakeImmich) CopyAsset(_ context.Context, sourceID, targetID string) err
 	if src.StackID != "" {
 		dst.StackID, dst.StackPrimaryID = src.StackID, src.StackPrimaryID
 	}
-	// The sidecar brings description, rating and (usually) tags.
-	dst.Description, dst.Rating = src.Description, src.Rating
+	// Immich has not finished reading the target's own file: what that
+	// was to start is dropped when the read the copy starts ends first.
+	if dst.reading > 0 {
+		dst.noThumbnail = true
+	}
+	// The sidecar brings description, rating and (usually) tags, once
+	// Immich has read it.
+	job := &fakeCopyJob{description: src.Description, rating: src.Rating, due: time.Now().Add(copyJobTakes)}
 	if !f.copyDropsTags {
-		dst.TagIDs = append([]string(nil), src.TagIDs...)
+		job.tags = append([]string{}, src.TagIDs...)
 	}
-	if f.onCopy != nil {
-		f.onCopy(f)
-	}
+	dst.copyJob = job
 	return nil
 }
 
@@ -939,9 +993,17 @@ func richAsset(h *harness) *fakeAsset {
 	return a
 }
 
+// within gives one of the waits for Immich another limit for the test.
+func within(t *testing.T, limit *time.Duration, d time.Duration) {
+	prev := *limit
+	*limit = d
+	t.Cleanup(func() { *limit = prev })
+}
+
 func TestReplaceCarriesEverythingOverThenTrashes(t *testing.T) {
 	h := newHarness(t)
 	h.im.copyDropsTags = true
+	within(t, &sidecarReadTimeout, 40*time.Millisecond)
 	old := richAsset(h)
 
 	sum, err := h.run()

@@ -20,7 +20,7 @@ Immich has no "replace this file", so the optimizer does it in a fixed order tha
 
 1. **Download** the original and check it against Immich's checksum.
 2. **Convert** it with your tasks, then check that the result [looks like a valid photo or video](#the-validity-check).
-3. **Upload** the converted file as a new asset.
+3. **Upload** the converted file as a new asset, and wait until Immich has read it.
 4. **Carry everything over**: albums, shared links, memories, stack position, favorite, archive state, description, rating, date and location edits, tags, people (named faces) and the mobile app's own metadata.
 5. **Compare** the new asset with the original, field by field, and check that nothing was added to the original meanwhile: an album, a shared link, a person, or comments and likes in a shared album.
 6. **Only if everything matches**, mark the new asset as verified and move the original to Immich's **trash**.
@@ -77,6 +77,8 @@ The converted copy is a new asset in Immich. This is everything the original had
 | Asset metadata written by apps (for example the mobile app's iCloud id) | copied by the optimizer |
 | Membership in memories ("on this day") | added by the optimizer |
 | Owner, type, file name (with the new extension) | by upload |
+
+Immich reads the copied sidecar in the background. The optimizer waits until the original's tags show on the copy, for at most 30 seconds, before it sets what still differs.
 
 **Made again by Immich**, so it may differ:
 

@@ -1105,16 +1105,28 @@ func (s *Service) writeKept(ctx context.Context, old *entity.LibraryAsset, note,
 // between verification and the trash. On error the caller removes the new
 // asset.
 func (s *Service) finish(ctx context.Context, old *entity.LibraryAsset, oldAlbums []entity.LibraryAlbum, newID, convertedSHA1 string, entry Entry, verified entity.MetadataItem) error {
+	// Immich has to be done with the upload before the copy below, which
+	// makes it read the new file a second time. When that second read ends
+	// before the first, Immich drops what the first was to start: the asset
+	// gets no thumbnail, nothing that follows one, and is never ready.
+	if _, err := s.waitReady(ctx, newID); err != nil {
+		return err
+	}
+	// The original's tags as Immich has them, the optimizer's own included:
+	// its sidecar holds them, and they show when the copy has been read.
+	orig, err := s.base.GetAsset(ctx, old.ID)
+	if err != nil {
+		return fmt.Errorf("re-reading the original: %w", err)
+	}
 	if err := s.api.CopyAsset(ctx, old.ID, newID); err != nil {
 		return fmt.Errorf("copying albums, links, stack and sidecar: %w", err)
 	}
-	cur, err := s.waitReady(ctx, newID)
+	cur, err := s.sidecarRead(ctx, newID, orig.TagIDs)
 	if err != nil {
 		return err
 	}
 	// Immich's copy brings the original's tags along through the sidecar,
-	// the optimizer's own among them, once it has read the new file: those
-	// are about the original only.
+	// the optimizer's own among them: those are about the original only.
 	if err := s.dropOwnTags(ctx, newID); err != nil {
 		return err
 	}
