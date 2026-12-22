@@ -154,6 +154,7 @@ It downloads about 90 MB and transcodes 4K in software, so it takes minutes and 
 - It needs an Android SDK in `ANDROID_HOME` with the emulator and one system image: `sdkmanager "emulator" "platform-tools" "system-images;android-36;google_apis;arm64-v8a"` (`x86_64` instead of `arm64-v8a` on Intel/AMD, where it also needs KVM). The `google_apis` image is required, not `playstore`: reading the app's database takes root.
 - `scripts/android-emulator.sh up` creates the device in a temporary folder, boots it without a window and installs the app (downloaded once from Immich's releases, `IMMICH_APP_VERSION` picks the version); `down` stops and deletes it. The test script does both by itself; an emulator that is already up is reused and left running, which saves the boot when running the test repeatedly.
 - The device is only for these tests: every photo on it is deleted and the app's data is cleared before each case.
+- When the phone shows something else than the app, its home screen for one, the test starts the app again and logs what Android said about the app. If the app crashed, the test fails with Android's crash report.
 - The app is driven through Android's accessibility tree by the labels of its buttons, so a new app version that renames them needs the test updated.
 
 #### The iOS app

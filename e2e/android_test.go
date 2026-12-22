@@ -120,11 +120,39 @@ func find(nodes []node, class, prefix string) (node, bool) {
 	return node{}, false
 }
 
+// top is the activity the phone shows, as Android names it. It is empty
+// when Android does not say.
+func (p phone) top() string {
+	out, _ := exec.Command(adbPath, "-s", androidSerial, "shell",
+		"dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity").Output()
+	return strings.TrimSpace(string(out))
+}
+
+// crash is what Android recorded if the app crashed since the test set the
+// phone up, and empty if it did not.
+func (p phone) crash() string {
+	out, _ := exec.Command(adbPath, "-s", androidSerial, "shell", "logcat -d -b crash").Output()
+	if !strings.Contains(string(out), immichApp) {
+		return ""
+	}
+	return string(out)
+}
+
+// androidLog is what Android logged about starting and ending the app, for
+// when the phone does not show it.
+func (p phone) androidLog() string {
+	out, _ := exec.Command(adbPath, "-s", androidSerial, "shell",
+		"logcat -d -b main -b system -b crash 2>/dev/null | grep -F -e "+immichApp+
+			" | grep -e ActivityManager -e ActivityTaskManager -e AndroidRuntime -e 'has died' | tail -20").Output()
+	return string(out)
+}
+
 // wait returns the element once it is on screen.
 func (p phone) wait(class, prefix string) node {
 	p.t.Helper()
 	deadline := time.Now().Add(90 * time.Second)
 	var last []node
+	away, started := 0, 0
 	for {
 		last = p.screen()
 		if n, ok := find(last, class, prefix); ok {
@@ -137,7 +165,27 @@ func (p phone) wait(class, prefix string) node {
 					seen = append(seen, fmt.Sprintf("%s %q %q", n.Class, n.label(), n.Text))
 				}
 			}
-			p.t.Fatalf("%s %q did not appear in the app; on screen:\n%s", class, prefix, strings.Join(seen, "\n"))
+			p.t.Fatalf("%s %q did not appear in the app; on screen:\n%s\nAndroid's log about the app:\n%s",
+				class, prefix, strings.Join(seen, "\n"), p.androidLog())
+		}
+		// The phone can show something else than the app: in CI it was found
+		// on its home screen after the app had been started, twice. If the
+		// app crashed, that is a result of the test. If not, the app is
+		// started again.
+		top := p.top()
+		if top != "" && !strings.Contains(top, " "+immichApp+"/") {
+			away++
+		} else {
+			away = 0
+		}
+		if away == 3 && started < 2 {
+			if c := p.crash(); c != "" {
+				p.t.Fatalf("the app crashed:\n%s", c)
+			}
+			started++
+			p.t.Logf("the phone shows %s and not the app: starting the app again. Android's log about the app:\n%s", top, p.androidLog())
+			p.launch()
+			away = 0
 		}
 		time.Sleep(time.Second)
 	}
@@ -211,9 +259,25 @@ func (p phone) typeInto(i, n int, text string) {
 	}
 }
 
+// launch starts the app and waits until the phone shows it. It starts the
+// app again when the phone does not.
 func (p phone) launch() {
 	p.t.Helper()
-	p.shell("monkey -p " + immichApp + " -c android.intent.category.LAUNCHER 1")
+	for try := 1; ; try++ {
+		p.shell("monkey -p " + immichApp + " -c android.intent.category.LAUNCHER 1")
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+			if strings.Contains(p.top(), " "+immichApp+"/") {
+				return
+			}
+		}
+		if c := p.crash(); c != "" {
+			p.t.Fatalf("the app crashed when it was started:\n%s", c)
+		}
+		if try == 3 {
+			p.t.Fatalf("the phone does not show the app after %d starts. Android's log about the app:\n%s", try, p.androidLog())
+		}
+		p.t.Logf("the phone does not show the app after a start: starting it again. Android's log about the app:\n%s", p.androidLog())
+	}
 }
 
 func (p phone) restart() {
@@ -279,9 +343,12 @@ func setUpPhone(t *testing.T, proxyURL string, u *user, samples []string) phone 
 			out, _ := exec.Command(adbPath, "-s", androidSerial, "shell", `sqlite3 -readonly `+appDB+
 				` "select 'local', name, checksum from local_asset_entity" "select 'remote', id, name, checksum, visibility, library_id, deleted_at from remote_asset_entity"`).CombinedOutput()
 			t.Logf("the app's database:\n%s", out)
+			t.Logf("Android's log about the app:\n%s", p.androidLog())
 		}
 		wipe()
 	})
+	// A crash of the app in an earlier test is not this test's.
+	_, _ = exec.Command(adbPath, "-s", androidSerial, "shell", "logcat -b crash -c").CombinedOutput()
 
 	// A fresh app: no account, no database. Clearing also takes its
 	// permissions away, so they are given back.
