@@ -112,6 +112,8 @@ It covers:
 - **Proxy mode:** uploads with the marker and the undone folder, uploads from `immich-cli`, `immich-go` and through a shared link, app sync as a phone would see it, downloads converted back.
 - **Watcher mode:** uploads.
 
+When the tests fail, the script saves what Immich's containers logged, one file for each, to `E2E_LOG_DIR` (a folder `io-e2e-logs` in the temporary directory when unset) and prints the last warnings and errors of Immich's server. CI keeps the files as an artifact of the failed run. A test that waited for Immich in vain is often only explained by what Immich did with the asset.
+
 The variants below add tests that need more than Immich itself. Each is switched on with an environment variable.
 
 #### Where downloads and test devices go

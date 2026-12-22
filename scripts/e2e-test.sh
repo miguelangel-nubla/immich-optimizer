@@ -8,6 +8,10 @@
 # the profiles are always taken from this checkout (the binary is built here
 # and mounted over the image's), so the tests exercise the code you have.
 # Set E2E_KEEP=1 to leave Immich running afterwards.
+# When the tests fail, what Immich's containers logged is saved to E2E_LOG_DIR
+# (a folder in the temporary directory when unset), and the last warnings and
+# errors of Immich's server are printed: what Immich did with an asset is
+# often the only explanation of a test that waited for it in vain.
 # Set E2E_ML=1 to also start Immich's machine learning and run the tests that
 # need real face detection (downloads the ML image and models: slow).
 # Set E2E_VIDEO=1 to also run the video test: it converts two real phone clips
@@ -34,12 +38,31 @@ if [ -n "${E2E_ML:-}" ]; then
   export E2E_ML_ENABLED=true
 fi
 OUT="$(mktemp -d)"
+LOGS="${E2E_LOG_DIR:-${TMPDIR:-/tmp}/io-e2e-logs}"
+STACK_UP=""
 
 ANDROID_SERIAL=""
 ANDROID_STARTED=""
 IOS_STARTED=""
 
+# save_logs keeps what Immich's containers logged, one file for each, without
+# the colours Immich writes them in.
+save_logs() {
+  local service
+  mkdir -p "$LOGS"
+  for service in $("${COMPOSE[@]}" config --services 2>/dev/null); do
+    "${COMPOSE[@]}" logs --no-color --no-log-prefix --timestamps "$service" 2>&1 \
+      | sed $'s/\x1b\\[[0-9;]*m//g' >"$LOGS/$service.log" || true
+  done
+  echo "The tests failed. Immich's logs are in $LOGS; the last warnings and errors of its server:" >&2
+  grep -E ' (WARN|ERROR|FATAL) ' "$LOGS/immich-server.log" 2>/dev/null | tail -n 40 >&2 || true
+}
+
 cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ] && [ -n "$STACK_UP" ]; then
+    save_logs || true
+  fi
   if [ -n "$ANDROID_STARTED" ] && [ -z "${E2E_KEEP:-}" ]; then
     scripts/android-emulator.sh down || true
   fi
@@ -61,6 +84,7 @@ fi
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -ldflags "-X main.version=e2e" -o "$OUT/immich-optimizer" ./cmd/optimizer
 
 "${COMPOSE[@]}" up -d
+STACK_UP=1
 echo "Waiting for Immich on port $E2E_PORT..."
 for _ in $(seq 1 120); do
   if curl -fs -m 3 "http://127.0.0.1:$E2E_PORT/api/server/ping" >/dev/null 2>&1; then break; fi

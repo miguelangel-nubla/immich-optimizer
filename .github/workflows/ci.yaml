@@ -183,7 +183,20 @@ jobs:
 
       - name: End-to-end tests
         # With Immich's machine learning, so the face-recognition test runs too.
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: E2E_ML=1 E2E_VIDEO=${{ steps.video.outputs.run }} scripts/e2e-test.sh immich-optimizer:ci -v
+
+      # What Immich did is often the only explanation of a test that waited
+      # for it in vain: the script saves its logs when the tests fail.
+      - name: Keep Immich's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-immich-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The real Immich Android app in an emulator, backing up through the proxy.
   e2e-android:
@@ -214,7 +227,18 @@ jobs:
         run: scripts/build-image.sh immich-optimizer:ci
 
       - name: Android app tests
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: E2E_ANDROID=1 scripts/e2e-test.sh immich-optimizer:ci -v -run TestAndroid
+
+      - name: Keep Immich's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-android-immich-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Emulator log
         if: failure()
