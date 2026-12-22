@@ -43,7 +43,7 @@ In the address of a request, a hidden id is replaced by the real one in the same
 
 ## What it costs
 
-- **One more request to Immich per asset the app is told about**, to read its marker. In a sync with thousands of changes the proxy does this for the first 200 assets that are not in the trash; the others get their hidden entry from their marker, as usual. A marker whose asset was not in the same sync costs one request too, to learn whether the asset is in the trash.
+- **One more request to Immich per asset the app is told about**, to read its marker. In a sync with thousands of changes the proxy does this for the first 200 assets that are not in the trash; the others get their hidden entry from their marker, as usual. A marker whose asset was not in the same sync costs one request too, to learn whether the asset is in the trash. The proxy makes these requests with the app's login and under the app's name (its `User-Agent`), so to Immich they are the app's own: a request under another name would make Immich write the app's session again.
 - **The live connection is not compressed.** The proxy has to read the messages on it, so it asks Immich to send them as they are.
 - **The app's acknowledgements are edited.** The app confirms every entry it received to Immich. The proxy removes the ones for hidden entries on the way, because Immich has never heard of them.
 

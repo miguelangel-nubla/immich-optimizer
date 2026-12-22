@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
@@ -369,6 +370,81 @@ func TestAppSyncThroughTheProxy(t *testing.T) {
 	}
 	if len(paths) != 1 || paths[0] != "GET /api/assets/"+realAsset+"/thumbnail" {
 		t.Errorf("Immich saw %v", paths)
+	}
+}
+
+// What the proxy asks Immich itself during a sync says it comes from the app,
+// like the sync request. Immich 4 ends the sync with an error when another
+// request with the same session names another app meanwhile.
+func TestProxysOwnRequestsDuringASyncNameTheApp(t *testing.T) {
+	const (
+		appName    = "immich-android/4.0.0"
+		markerOnly = "3f908a71-185e-4fb6-960c-278a8d87e66b"
+	)
+	type seen struct{ path, agent, model, kind string }
+	var mu sync.Mutex
+	var asked []seen
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, seen{r.Method + " " + r.URL.Path, r.Header.Get("User-Agent"), r.Header.Get("deviceModel"), r.Header.Get("deviceType")})
+		mu.Unlock()
+		switch {
+		case r.URL.Path == "/api/users/me":
+			_, _ = io.WriteString(w, `{"id":"`+owner+`"}`)
+		case r.URL.Path == syncStreamPath:
+			w.Header().Set("Content-Type", "application/jsonlines+json")
+			// An asset line makes the proxy ask for that asset's marker; a
+			// marker whose asset line did not go by makes it ask for the
+			// asset, and the first hidden entry for the user.
+			_, _ = io.WriteString(w, line("AssetV2", map[string]any{"id": realAsset, "deletedAt": nil}, "AssetV2|u1")+
+				marker(markerOnly, map[string]any{"sha1": abcHex}))
+		case strings.HasSuffix(r.URL.Path, "/metadata/"+entity.MarkerKey):
+			w.WriteHeader(http.StatusNotFound)
+		case r.URL.Path == "/api/assets/"+markerOnly:
+			_, _ = io.WriteString(w, `{"id":"`+markerOnly+`","isTrashed":false}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
+	proxy := httptest.NewServer(NewServer(Config{UpstreamURL: u}, &fakeConverter{}, customlogger.NewWithLevel(nil, "error", "")))
+	defer proxy.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, proxy.URL+syncStreamPath, strings.NewReader(`{"types":["AssetsV2","AssetMetadataV1"]}`))
+	req.Header.Set("Authorization", "Bearer token")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", appName)
+	req.Header.Set("deviceModel", "Pixel 9")
+	req.Header.Set("deviceType", "Android")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(out), hiddenID(markerOnly)) {
+		t.Fatalf("sync through the proxy: %d %q", resp.StatusCode, out)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	paths := map[string]bool{}
+	for _, a := range asked {
+		paths[a.path] = true
+		if a.agent != appName || a.model != "Pixel 9" || a.kind != "Android" {
+			t.Errorf("%s reached Immich as %q on %q/%q, want the app's own %q", a.path, a.agent, a.model, a.kind, appName)
+		}
+	}
+	for _, want := range []string{
+		"POST " + syncStreamPath,
+		"GET /api/users/me",
+		"GET /api/assets/" + realAsset + "/metadata/" + entity.MarkerKey,
+		"GET /api/assets/" + markerOnly,
+	} {
+		if !paths[want] {
+			t.Errorf("the proxy did not ask Immich for %s; asked %v", want, asked)
+		}
 	}
 }
 

@@ -365,7 +365,7 @@ func (s *Server) resultIsStale(ctx context.Context, existing *job, spec jobSpec)
 	if err != nil {
 		return false
 	}
-	req.Header = immich.AuthHeaders(spec.header)
+	req.Header = immich.CallerHeaders(spec.header)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return false
@@ -402,7 +402,7 @@ func (s *Server) markDuplicate(ctx context.Context, j *job, spec jobSpec, target
 	if id == "" {
 		return
 	}
-	err := immich.EnsureMarker(ctx, s.client, s.cfg.UpstreamURL.String(), immich.AuthHeaders(spec.header), id, marker, true)
+	err := immich.EnsureMarker(ctx, s.client, s.cfg.UpstreamURL.String(), immich.CallerHeaders(spec.header), id, marker, true)
 	if err != nil {
 		s.logger.Warnf("Proxy job %s: could not record the optimizer marker on existing asset %s: %v", j.id, id, err)
 	}

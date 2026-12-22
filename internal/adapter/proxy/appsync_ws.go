@@ -161,9 +161,9 @@ func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request) bool {
 		_ = up.Close()
 	}()
 
-	auth := immich.AuthHeaders(r.Header)
+	caller := immich.CallerHeaders(r.Header)
 	pump := &socketPump{hidden: func(payload []byte) []byte {
-		return s.hiddenUploadReady(s.baseCtx, auth, payload)
+		return s.hiddenUploadReady(s.baseCtx, caller, payload)
 	}}
 	_ = pump.run(client, upR)
 	return true

@@ -80,6 +80,81 @@ func ackAll(t *testing.T, u *user, base string, lines []streamLine) {
 	}
 }
 
+// appSession is one login of the mobile app: Immich keeps the app version of
+// a session, which it reads from the User-Agent.
+type appSession struct {
+	agent string
+	token [2]string
+}
+
+func appLogin(t *testing.T, u *user, agent string) appSession {
+	t.Helper()
+	b, _ := json.Marshal(map[string]string{"email": u.email, "password": password})
+	req, _ := http.NewRequest(http.MethodPost, immichURL+"/api/auth/login", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", agent)
+	resp, err := httpc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.AccessToken == "" {
+		t.Fatalf("login as %s: status %d, %v", agent, resp.StatusCode, err)
+	}
+	return appSession{agent: agent, token: [2]string{"Authorization", "Bearer " + out.AccessToken}}
+}
+
+// firstSync runs a sync request of the app against base and returns the types
+// of the lines that came. Of what the app asks for it takes the assets, their
+// metadata, and the assets of albums, where Immich writes during a first sync.
+func (s appSession) firstSync(t *testing.T, base string) []string {
+	t.Helper()
+	body := `{"types":["AuthUsersV1","UsersV1","AssetsV2","AssetMetadataV1","AlbumAssetsV2"]}`
+	req, _ := http.NewRequest(http.MethodPost, base+"/api/sync/stream", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", s.agent)
+	req.Header.Set(s.token[0], s.token[1])
+	resp, err := httpc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sync through %s: status %d", base, resp.StatusCode)
+	}
+	var types []string
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+			continue
+		}
+		var l streamLine
+		if err := json.Unmarshal(sc.Bytes(), &l); err != nil || l.Type == "" {
+			t.Fatalf("sync through %s ended with %q after %v", base, sc.Text(), types)
+		}
+		types = append(types, l.Type)
+	}
+	return types
+}
+
+// sessions returns what Immich has on the user's sessions, by app version.
+// It asks with the API key, which is no session and so changes none.
+func (u *user) sessions(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	var list []map[string]any
+	must(t, u.key, http.MethodGet, "/sessions", nil, &list)
+	out := map[string]map[string]any{}
+	for _, s := range list {
+		v, _ := s["appVersion"].(string)
+		out[v] = s
+	}
+	return out
+}
+
 func hiddenLines(lines []streamLine) []streamLine {
 	var out []streamLine
 	for _, l := range lines {
@@ -335,5 +410,50 @@ func TestProxyAppSyncHealsAndFollowsTheTrash(t *testing.T) {
 	must(t, u.key, http.MethodPost, "/trash/restore/assets", map[string]any{"ids": []string{converted.ID}}, nil)
 	if h := hiddenAfter("restoring"); h["deletedAt"] != nil {
 		t.Errorf("the hidden entry of a restored asset is still in the trash: %v", h)
+	}
+}
+
+// What the proxy asks Immich itself during a sync must look like the app's
+// own requests. Immich compares the app version of every request with the
+// session's and writes the session again when they differ. Immich 4 then
+// ends a first sync that runs meanwhile, at its first album, with "could not
+// serialize access due to concurrent update": the app never gets past it.
+func TestProxyAppSyncLeavesTheSessionAsItIs(t *testing.T) {
+	u := newUser(t)
+	undone := sharedDir(t)
+	_, proxy := startOptimizer(t, map[string]string{"IO_MODE": "proxy"}, true, undone+":/undone")
+
+	// A converted asset makes the proxy ask Immich for its marker when its
+	// line goes by, and an album is where Immich's first sync writes.
+	status, out := u.upload(t, proxy, filepath.Join(mediaDir, "photo.jpg"), "photo.jpg", nil)
+	if status != http.StatusCreated {
+		t.Fatalf("upload: %d %s", status, out["_body"])
+	}
+	converted := u.waitReady(t, out["id"])
+	must(t, u.key, http.MethodPost, "/albums", map[string]any{"albumName": "sync", "assetIds": []string{converted.ID}}, nil)
+
+	const version = "9.9.9"
+	app := appLogin(t, u, "immich-android/"+version)
+	before := u.sessions(t)[version]
+	if before == nil {
+		t.Skipf("this Immich keeps no app version of a session: %v", u.sessions(t))
+	}
+
+	types := app.firstSync(t, proxy)
+	if len(types) == 0 || types[len(types)-1] != "SyncCompleteV1" {
+		t.Errorf("the first sync through the proxy did not complete: %v", types)
+	}
+	if !contains(types, "AssetV2") || !contains(types, "AssetMetadataV1") {
+		t.Errorf("the sync had no asset or no marker to make the proxy ask Immich: %v", types)
+	}
+
+	after := u.sessions(t)[version]
+	if after == nil {
+		t.Fatalf("the app's session no longer says version %s: %v", version, u.sessions(t))
+	}
+	for _, k := range []string{"id", "updatedAt", "deviceOS", "deviceType"} {
+		if before[k] != after[k] {
+			t.Errorf("the sync through the proxy changed the session's %s from %v to %v", k, before[k], after[k])
+		}
 	}
 }

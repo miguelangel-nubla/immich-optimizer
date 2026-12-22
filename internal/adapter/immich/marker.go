@@ -154,8 +154,33 @@ func GetMarker(ctx context.Context, hc *http.Client, baseURL string, auth http.H
 	return item.Value, nil
 }
 
-// AuthHeaders returns the credential headers of h, for follow-up requests on
-// behalf of the same caller.
+// CallerHeaders returns the headers for a request the optimizer makes itself
+// on behalf of the caller of h: the caller's credentials, and what the caller
+// says about its app and device.
+//
+// Immich keeps the app version of a session and compares it with the
+// User-Agent of every request made with that session. A request that says
+// something else makes Immich write the session again, and Immich 4 then
+// ends a mobile app's sync that runs meanwhile with an error
+// ("could not serialize access due to concurrent update"), over and over.
+// So such a request names the caller's app, or none when the caller named
+// none: Go would put its own name there.
+func CallerHeaders(h http.Header) http.Header {
+	out := AuthHeaders(h)
+	for _, k := range []string{"User-Agent", "deviceModel", "deviceType"} {
+		if vv := h.Values(k); len(vv) > 0 {
+			out[http.CanonicalHeaderKey(k)] = append([]string(nil), vv...)
+		}
+	}
+	if _, named := out["User-Agent"]; !named {
+		// An empty value is how net/http is told to send no User-Agent.
+		out["User-Agent"] = []string{""}
+	}
+	return out
+}
+
+// AuthHeaders returns the credential headers of h: who the caller is. A
+// request on the caller's behalf is made with CallerHeaders.
 func AuthHeaders(h http.Header) http.Header {
 	out := http.Header{}
 	for _, k := range []string{"Authorization", "X-Api-Key", "Cookie", "X-Immich-User-Token", "X-Immich-Session-Token", "X-Immich-Share-Key", "X-Immich-Share-Slug"} {

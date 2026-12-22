@@ -118,7 +118,7 @@ func (s *Server) upstreamGet(ctx context.Context, r *http.Request, path string, 
 	if err != nil {
 		return nil, err
 	}
-	req.Header = immich.AuthHeaders(r.Header)
+	req.Header = immich.CallerHeaders(r.Header)
 	return client.Do(req)
 }
 

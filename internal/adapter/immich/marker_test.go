@@ -98,3 +98,54 @@ func TestEnsureMarkerDoesNotWriteWhenTheReadFails(t *testing.T) {
 		t.Fatalf("err = %v, %d write(s)", err, puts)
 	}
 }
+
+// A request the optimizer makes for a caller names the caller's app. Immich
+// compares the app version of each request with the session's, and writes the
+// session again when they differ.
+func TestCallerHeadersNameTheCallersApp(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	ask := func(from http.Header) {
+		t.Helper()
+		got = nil
+		if _, err := GetMarker(context.Background(), srv.Client(), srv.URL, CallerHeaders(from), "a1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app := http.Header{}
+	app.Set("Authorization", "Bearer token")
+	app.Set("User-Agent", "immich-android/4.0.0")
+	app.Set("deviceModel", "Pixel 9")
+	app.Set("deviceType", "Android")
+	app.Set("Accept", "application/jsonlines+json")
+	app.Set("Content-Type", "application/json")
+	ask(app)
+	if got.Get("Authorization") != "Bearer token" || got.Get("User-Agent") != "immich-android/4.0.0" ||
+		got.Get("deviceModel") != "Pixel 9" || got.Get("deviceType") != "Android" {
+		t.Errorf("Immich was told %v, want the app's credentials, User-Agent and device", got)
+	}
+	if got.Get("Accept") != "" || got.Get("Content-Type") != "" {
+		t.Errorf("headers about the caller's own request were passed on: %v", got)
+	}
+
+	// A caller that names no app: Go's own name must not stand in for it.
+	plain := http.Header{}
+	plain.Set("X-Api-Key", "k")
+	ask(plain)
+	if ua, sent := got["User-Agent"]; sent {
+		t.Errorf("User-Agent %q sent for a caller that sent none", ua)
+	}
+	if got.Get("X-Api-Key") != "k" {
+		t.Errorf("credentials missing: %v", got)
+	}
+
+	// Who the caller is does not depend on its app.
+	if a := AuthHeaders(app); len(a) != 1 || a.Get("Authorization") != "Bearer token" {
+		t.Errorf("AuthHeaders = %v, want the credentials only", a)
+	}
+}

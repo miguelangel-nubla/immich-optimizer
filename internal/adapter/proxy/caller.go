@@ -85,7 +85,7 @@ func (s *Server) refuseUnknownCaller(w http.ResponseWriter, r *http.Request) boo
 	if err != nil {
 		return false
 	}
-	req.Header = auth
+	req.Header = immich.CallerHeaders(r.Header)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return false

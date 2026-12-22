@@ -544,7 +544,7 @@ func (s *Server) userID(ctx context.Context, h http.Header) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header = auth
+	req.Header = immich.CallerHeaders(h)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", err
@@ -622,7 +622,7 @@ func (s *Server) serveSyncStream(w http.ResponseWriter, r *http.Request) {
 		assetType: assetLineType(body),
 		ownerID:   func() (string, error) { return s.userID(r.Context(), r.Header) },
 		marker: func(assetID string) *entity.Marker {
-			m, err := immich.GetMarker(r.Context(), s.client, s.cfg.UpstreamURL.String(), immich.AuthHeaders(r.Header), assetID)
+			m, err := immich.GetMarker(r.Context(), s.client, s.cfg.UpstreamURL.String(), immich.CallerHeaders(r.Header), assetID)
 			if err != nil && r.Context().Err() == nil {
 				s.logger.Warnf("App sync: could not read the marker of asset %s: %v", assetID, err)
 			}
@@ -658,7 +658,7 @@ func (s *Server) assetTrashedSince(ctx context.Context, h http.Header, assetID s
 	if err != nil {
 		return "", false, err
 	}
-	req.Header = immich.AuthHeaders(h)
+	req.Header = immich.CallerHeaders(h)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", false, err
