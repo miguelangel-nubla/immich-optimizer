@@ -53,7 +53,10 @@ type LibraryAPI interface {
 	Albums(ctx context.Context, assetID string) ([]entity.LibraryAlbum, error)
 	// ActivityCount returns comments plus likes on an asset in an album.
 	ActivityCount(ctx context.Context, albumID, assetID string) (int, error)
-	TagAsset(ctx context.Context, assetID string, tagIDs []string) error
+	// TagAsset gives an asset several tags in one request, which Immich
+	// takes as one change of its tags, and reports whether the asset
+	// changed: false when it had them all.
+	TagAsset(ctx context.Context, assetID string, tagIDs []string) (bool, error)
 	Faces(ctx context.Context, assetID string) ([]entity.LibraryFace, error)
 	CreateFace(ctx context.Context, assetID string, f entity.LibraryFace) error
 	// SharedLinkIDs returns the individual shared links that contain the asset.

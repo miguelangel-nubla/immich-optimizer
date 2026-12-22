@@ -177,6 +177,7 @@ type assetDTO struct {
 	IsTrashed        bool      `json:"isTrashed"`
 	IsEdited         bool      `json:"isEdited"`
 	IsOffline        bool      `json:"isOffline"`
+	UpdatedAt        string    `json:"updatedAt"`
 	Visibility       string    `json:"visibility"`
 	// A string in older servers, milliseconds as a number in newer ones.
 	Duration         json.RawMessage `json:"duration"`
@@ -244,6 +245,7 @@ func (d *assetDTO) toEntity() (entity.LibraryAsset, error) {
 		IsTrashed:        d.IsTrashed,
 		IsEdited:         d.IsEdited,
 		IsOffline:        d.IsOffline,
+		UpdatedAt:        d.UpdatedAt,
 		Visibility:       d.Visibility,
 		Duration:         rawScalar(d.Duration),
 		LivePhotoVideoID: str(d.LivePhotoVideoID),
@@ -625,11 +627,20 @@ func (c *LibraryClient) ActivityCount(ctx context.Context, albumID, assetID stri
 	return out.Comments + out.Likes, nil
 }
 
-func (c *LibraryClient) TagAsset(ctx context.Context, assetID string, tagIDs []string) error {
+func (c *LibraryClient) TagAsset(ctx context.Context, assetID string, tagIDs []string) (bool, error) {
 	if len(tagIDs) == 0 {
-		return nil
+		return false, nil
 	}
-	return c.call(ctx, http.MethodPut, "/tags/assets", map[string]any{"assetIds": []string{assetID}, "tagIds": tagIDs}, nil)
+	var out struct {
+		Count *int `json:"count"`
+	}
+	if err := c.call(ctx, http.MethodPut, "/tags/assets", map[string]any{"assetIds": []string{assetID}, "tagIds": tagIDs}, &out); err != nil {
+		return false, err
+	}
+	// Immich counts the assets it changed. Without a count, take it that it
+	// changed this one: the caller then waits for Immich, which costs time
+	// only.
+	return out.Count == nil || *out.Count > 0, nil
 }
 
 func (c *LibraryClient) Faces(ctx context.Context, assetID string) ([]entity.LibraryFace, error) {

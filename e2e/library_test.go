@@ -978,3 +978,63 @@ func TestLibraryProfiles(t *testing.T) {
 		t.Errorf("tag removals logged for %s: %v", mine.OriginalFileName, removed)
 	}
 }
+
+// variantOf writes a copy of a JPEG sample with a comment of its own in it,
+// so that Immich takes it for another photo, and returns its path.
+func variantOf(t *testing.T, sample string, n int) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(mediaDir, sample))
+	if err != nil || len(data) < 2 || data[0] != 0xFF || data[1] != 0xD8 {
+		t.Fatalf("%s is not a JPEG that can be read: %v", sample, err)
+	}
+	comment := fmt.Sprintf("variant %d", n)
+	out := append([]byte{}, data[:2]...)
+	out = append(out, 0xFF, 0xFE, byte((len(comment)+2)>>8), byte(len(comment)+2))
+	out = append(out, comment...)
+	out = append(out, data[2:]...)
+	path := filepath.Join(t.TempDir(), fmt.Sprintf("variant-%d.jpg", n))
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Immich works on a change of an asset's tags after the request that makes
+// it, and undoes a second change made meanwhile. A photo tagged convert and
+// convert/<profile> has two of the optimizer's tags, and so has its copy,
+// which gets them from the sidecar. Once Immich is done, both are gone from
+// both, and the person's own tag is on both.
+func TestLibraryTagsChangedMoreThanOnce(t *testing.T) {
+	u := newUser(t)
+	var ids []string
+	for i := 0; i < 8; i++ {
+		path := variantOf(t, "plain.jpg", i)
+		status, out := u.upload(t, immichURL, path, filepath.Base(path), nil)
+		if status != http.StatusCreated {
+			t.Fatalf("uploading %s: status %d: %s", path, status, out["_body"])
+		}
+		ids = append(ids, u.waitReady(t, out["id"]).ID)
+	}
+	u.tagWith(t, []string{"holiday", tagConvert, tagConvert + "/lossless"}, ids...)
+	// Immich writes the tags to the sidecars, where the copies get them from.
+	time.Sleep(3 * time.Second)
+
+	code, out, log := runLibrary(t, u, sharedDir(t), map[string]string{"E2E_TAGS": "own"})
+	if code != 0 {
+		t.Fatalf("library mode (exit %d):\n%s", code, out)
+	}
+	// Immich undoes a change when its work on the one before ends: shortly
+	// after the run, not during it.
+	time.Sleep(5 * time.Second)
+	for _, id := range ids {
+		conv := replacedBy(log, id)
+		if conv == "" {
+			t.Fatalf("%s was not converted:\n%s", id, out)
+		}
+		for what, asset := range map[string]string{"original": id, "copy": conv} {
+			if tags := u.tags(t, asset); len(tags) != 1 || tags[0] != "holiday" {
+				t.Errorf("the %s %s has the tags %v, want only holiday", what, asset, tags)
+			}
+		}
+	}
+}

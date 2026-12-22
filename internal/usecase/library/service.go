@@ -167,6 +167,11 @@ type Service struct {
 	// at once would fight over the stack's cover.
 	stacksMu sync.Mutex
 	stacks   map[string]*sync.Mutex
+
+	// tagChanges are the assets whose tags the optimizer has just changed
+	// and Immich may not be done with: see tagsSettled.
+	tagMu      sync.Mutex
+	tagChanges map[string]tagChange
 }
 
 func (s *Service) lockStack(id string) func() {
@@ -1307,8 +1312,16 @@ func (s *Service) apply(ctx context.Context, old, cur *entity.LibraryAsset, oldL
 	}
 
 	if missing := minus(old.TagIDs, cur.TagIDs); len(missing) > 0 {
-		if err := s.api.TagAsset(ctx, cur.ID, missing); err != nil {
+		if err := s.tagsSettled(ctx, cur.ID); err != nil {
+			return err
+		}
+		marks := s.tagMarks(ctx, cur.ID)
+		changed, err := s.api.TagAsset(ctx, cur.ID, missing)
+		if err != nil {
 			return fmt.Errorf("carrying over tags: %w", err)
+		}
+		if changed {
+			s.tagsChanged(marks, cur.ID)
 		}
 	}
 

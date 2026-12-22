@@ -278,19 +278,29 @@ func (w withoutOwnTags) GetAsset(ctx context.Context, id string) (*entity.Librar
 }
 
 // dropOwnTags removes the optimizer's tags from an asset this run created.
+// One tag at a time, each once Immich is done with the change before it
+// (tagsSettled): an Immich older than 4.0 has no request that takes several
+// tags off an asset.
 func (s *Service) dropOwnTags(ctx context.Context, id string) error {
 	a, err := s.base.GetAsset(ctx, id)
 	if err != nil {
 		return fmt.Errorf("reading the new asset's tags: %w", err)
 	}
 	for _, t := range a.TagIDs {
-		if s.own[t] {
-			if _, err := s.base.UntagAssets(ctx, t, []string{id}); err != nil {
-				return fmt.Errorf("removing the optimizer's tag from the new asset: %w", err)
-			}
-			if err := s.record(Entry{Event: "tag_removed", Asset: id, Detail: s.tagValue(t) + " (copied over by Immich)"}); err != nil {
-				return err
-			}
+		if !s.own[t] {
+			continue
+		}
+		if err := s.tagsSettled(ctx, id); err != nil {
+			return err
+		}
+		marks := s.tagMarks(ctx, id)
+		changed, err := s.base.UntagAssets(ctx, t, []string{id})
+		if err != nil {
+			return fmt.Errorf("removing the optimizer's tag from the new asset: %w", err)
+		}
+		s.tagsChanged(marks, changed...)
+		if err := s.record(Entry{Event: "tag_removed", Asset: id, Detail: s.tagValue(t) + " (copied over by Immich)"}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -354,12 +364,12 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 	}
 
 	var errs []error
-	change := func(add bool, tag string, ids []string) {
+	// change adds a tag to assets or removes it. again are the ones among
+	// them whose tags a later change touches once more.
+	change := func(add bool, tag string, ids, again []string) {
 		if len(ids) == 0 {
 			return
 		}
-		sort.Strings(ids)
-		ids = dedupe(ids)
 		id := rt.ids[tag]
 		if id == "" {
 			if !add {
@@ -380,6 +390,12 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 				return
 			}
 		}
+		// Not while Immich is still at an earlier change of the same asset.
+		if err := s.tagsSettled(ctx, ids...); err != nil {
+			errs = append(errs, err)
+			return
+		}
+		marks := s.tagMarks(ctx, again...)
 		var changed []string
 		var err error
 		event := "tag_removed"
@@ -393,6 +409,7 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 			errs = append(errs, fmt.Errorf("updating the tag %s on %d asset(s): %w", tag, len(ids), err))
 			return
 		}
+		s.tagsChanged(marks, changed...)
 		// Only what changed: Immich's search for a tag also finds the
 		// assets of its child tags, which do not have the tag itself.
 		for _, a := range changed {
@@ -402,16 +419,19 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 			}
 		}
 	}
-	// The status tags first, the convert tags after: an asset that gets one
-	// and loses the other in the same breath (a tagged second copy left for
-	// review) must not end up with neither. Immich writes each change of an
-	// asset's tags to its sidecar in a job of its own and then takes the
-	// asset's tags from the sidecar: when two such jobs run at once and the
-	// one that read the tags first writes last, its list is what stays. In
-	// this order that list has the status tag either way; at worst it still
-	// has the convert tag too, and the next pass removes it again.
-	change(true, TagFailed, failed)
-	change(true, TagReview, review)
+	// The status tags first, the convert tags after. An asset that gets one
+	// and loses the other (a tagged second copy left for review), or that
+	// loses two convert tags, has its tags changed more than once: each
+	// change waits for Immich to be done with the one before (tagsSettled).
+	// Should Immich lose one all the same, in this order the asset still
+	// has its status tag; at worst it has a convert tag too, and the next
+	// pass removes it again.
+	type step struct {
+		add bool
+		tag string
+		ids []string
+	}
+	steps := []step{{true, TagFailed, failed}, {true, TagReview, review}}
 	tags := make([]string, 0, len(rt.convertTagged))
 	for v := range rt.convertTagged {
 		tags = append(tags, v)
@@ -432,7 +452,26 @@ func (s *Service) settleTags(ctx context.Context, rt *runTags, items []*Item) er
 				}
 			}
 		}
-		change(false, v, settled)
+		steps = append(steps, step{false, v, settled})
+	}
+	// ahead counts, for each asset, the steps that still name it: only an
+	// asset with one to come has to be waited for.
+	ahead := map[string]int{}
+	for i := range steps {
+		sort.Strings(steps[i].ids)
+		steps[i].ids = dedupe(steps[i].ids)
+		for _, id := range steps[i].ids {
+			ahead[id]++
+		}
+	}
+	for _, st := range steps {
+		var again []string
+		for _, id := range st.ids {
+			if ahead[id]--; ahead[id] > 0 {
+				again = append(again, id)
+			}
+		}
+		change(st.add, st.tag, st.ids, again)
 	}
 	return errors.Join(errs...)
 }

@@ -16,6 +16,7 @@ What changes for someone who runs the optimizer: behaviour, settings, files. The
 - **Library mode no longer deletes, as unused, a tag that only hidden photos have** (the video of a live photo, for example). Photos in the trash already counted; photos in the locked folder still do not, because Immich does not show them to an API key.
 - A photo that library mode keeps as it is under a [profile](docs/library.md#profiles) is recorded with that profile's configuration, not with the tasks file's.
 - A library profile that cannot be read stops the start before the proxy or a watch folder has taken anything. In watcher mode the audit log cannot be inside the watch folder: it would be taken as a file to convert.
+- **Library mode waits for Immich between two changes of one photo's tags.** Immich finishes a tag change in the background and loses a second one made to the same photo meanwhile. A photo tagged `convert` and `convert/<profile>` could keep one of the two after it was converted, and the tags of a converted copy were open to the same. The optimizer now makes such changes one after the other, each once Immich is done with the one before, and waits at most 30 seconds for that.
 - Library mode changes a photo and a stack with the request Immich 4 documents for it (`PATCH`). Immich 4 still takes the old one (`PUT`) and Immich 5 will not. Nothing changes with Immich 3.2 or later.
 
 ## 0.4.4 (2026-12-21)

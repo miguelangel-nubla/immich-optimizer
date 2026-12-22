@@ -445,7 +445,7 @@ func TestImmichAPIContract(t *testing.T) {
 		Latitude: &num, Longitude: &num, IsFavorite: &yes, Visibility: &str, LivePhotoVideoID: &str})
 	_, _ = lc.Albums(ctx, id)
 	_, _ = lc.ActivityCount(ctx, other, id)
-	_ = lc.TagAsset(ctx, id, []string{other})
+	_, _ = lc.TagAsset(ctx, id, []string{other})
 	_, _ = lc.Faces(ctx, id)
 	_ = lc.CreateFace(ctx, id, entity.LibraryFace{PersonID: other, X1: 1, Y1: 2, X2: 3, Y2: 4, ImageWidth: 10, ImageHeight: 10})
 	_, _ = lc.SharedLinkIDs(ctx, id)

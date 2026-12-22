@@ -6,8 +6,10 @@ import (
 	"errors"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/entity"
 	"github.com/miguelangel-nubla/immich-optimizer/internal/domain/port"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tagged returns a harness in which only what a test tags counts.
@@ -251,6 +253,7 @@ func TestKeepProtectsWhileTagged(t *testing.T) {
 	if _, err := h.im.UntagAssets(context.Background(), h.im.tags[TagKeep], []string{a.ID}); err != nil {
 		t.Fatal(err)
 	}
+	h.im.settle()
 	h.im.tag(a, TagConvert)
 	if sum, err := h.run(); err != nil || sum.Replaced != 1 || !a.IsTrashed {
 		t.Fatalf("after removing keep: %+v, %v", sum, err)
@@ -561,5 +564,109 @@ func TestTagRemovedDuringTheConversionStopsIt(t *testing.T) {
 				t.Errorf("trashed %v, assets %d, marker %+v", a.IsTrashed, len(h.im.order), h.marker(a.ID))
 			}
 		})
+	}
+}
+
+// twoConvertTags is an asset tagged convert and convert/small, with a tag
+// of the person's: the copy gets all three through the sidecar, so the
+// optimizer has two tags to take off the copy and two off the original.
+func twoConvertTags(t *testing.T) (*harness, *fakeAsset) {
+	h := tagged(t)
+	h.cfg.Profiles = map[string]port.CheckingConverter{"small": &fakeConv{task: "small"}}
+	a := h.im.add("IMG_1.jpg", photo(1))
+	h.im.tag(a, TagConvert)
+	h.im.tag(a, TagConvert+"/small")
+	a.TagIDs = append(a.TagIDs, "tag-holiday")
+	return h, a
+}
+
+// Immich undoes a change of an asset's tags that is made while it is still
+// at work on the one before. An asset whose tags the optimizer changes more
+// than once gets each change only when Immich is done with the last.
+func TestTagChangesOfOneAssetWaitForImmich(t *testing.T) {
+	h, a := twoConvertTags(t)
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	for _, x := range []*fakeAsset{a, n} {
+		if len(x.TagIDs) != 1 || x.TagIDs[0] != "tag-holiday" {
+			t.Errorf("%s (%s) has the tags %v once Immich is done, want only the person's", x.ID, x.OriginalFileName, x.TagIDs)
+		}
+	}
+}
+
+// The same when the tags the person gave the original did not come over
+// with the copy: the optimizer takes its own tags off the copy and adds the
+// person's, one after the other.
+func TestCarriedOverTagsWaitForImmich(t *testing.T) {
+	h, a := twoConvertTags(t)
+	h.im.onCopy = func(f *fakeImmich) {
+		for _, x := range f.assets {
+			if x.ID != a.ID {
+				x.TagIDs = slices.DeleteFunc(x.TagIDs, func(t string) bool { return t == "tag-holiday" })
+			}
+		}
+	}
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	if len(n.TagIDs) != 1 || n.TagIDs[0] != "tag-holiday" {
+		t.Errorf("the copy has the tags %v once Immich is done, want only the person's", n.TagIDs)
+	}
+}
+
+// An Immich that does not get to its work (a long queue) holds the
+// optimizer up for a limited time only.
+func TestTagChangeWaitHasALimit(t *testing.T) {
+	prev := tagSettleTimeout
+	tagSettleTimeout = 40 * time.Millisecond
+	defer func() { tagSettleTimeout = prev }()
+
+	h, a := twoConvertTags(t)
+	h.im.tagJobsStall = true
+	start := time.Now()
+	sum, err := h.run()
+	if err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	if took := time.Since(start); took < tagSettleTimeout || took > 5*time.Second {
+		t.Errorf("the run took %s: it waits for Immich, and not for long", took)
+	}
+	for _, v := range []string{TagConvert, TagConvert + "/small"} {
+		if index(h.im.tagCalls, "untag:"+h.im.tags[v]+":"+a.ID) < 0 {
+			t.Errorf("%s was not taken off the original: %v", v, h.im.tagCalls)
+		}
+	}
+}
+
+// An Immich that is done at once does not hold the optimizer up either: what
+// the optimizer compares with is read before the change, not after it, when
+// Immich may already be done.
+func TestTagChangeImmichIsDoneWithAtOnce(t *testing.T) {
+	h, a := twoConvertTags(t)
+	h.im.tagJobsFast = true
+	start := time.Now()
+	if sum, err := h.run(); err != nil || sum.Replaced != 1 {
+		t.Fatalf("%+v, %v", sum, err)
+	}
+	if took := time.Since(start); took > tagSettleTimeout/2 {
+		t.Errorf("the run took %s: it waited for an Immich that was done", took)
+	}
+	n := h.convertedFrom(a)
+	if n == nil {
+		t.Fatal("not converted")
+	}
+	for _, x := range []*fakeAsset{a, n} {
+		if len(x.TagIDs) != 1 || x.TagIDs[0] != "tag-holiday" {
+			t.Errorf("%s (%s) has the tags %v once Immich is done, want only the person's", x.ID, x.OriginalFileName, x.TagIDs)
+		}
 	}
 }

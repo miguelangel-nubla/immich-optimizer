@@ -32,6 +32,9 @@ type LibraryAsset struct {
 	// Ready reports that Immich finished reading the file: metadata is
 	// extracted and the thumbnail exists.
 	Ready bool
+	// UpdatedAt is when Immich last changed the asset, as Immich writes it.
+	// It is only ever compared with an earlier value of the same asset.
+	UpdatedAt string
 
 	Size int64
 

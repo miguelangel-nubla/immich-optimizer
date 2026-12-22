@@ -98,7 +98,7 @@ For example, versions before 0.4 did not mark what they converted. If your earli
 - **Tagging again tries again.** A photo kept as it is because converting did not help is converted again when you tag it again, with your tasks as they are then.
 - **`keep` wins** over every `convert` tag.
 - **A profile wins over plain `convert`.** A photo tagged `convert` and `convert/<profile>` is converted with the profile. Two different profiles on one photo is a mistake: it is marked `failed`, and the log names both.
-- **Change a photo's tags one at a time.** Immich can lose one of two changes made to the same photo within a second or two, such as removing one tag and adding another straight after. Add or remove several tags in one go (select them together in the tag picker), or wait a moment in between.
+- **Change a photo's tags one at a time.** Immich can lose one of two changes made to the same photo within a second or two, such as removing one tag and adding another straight after. Add or remove several tags in one go (select them together in the tag picker), or wait a moment in between. The optimizer keeps to this too: where it changes a photo's tags more than once, each change waits until Immich is done with the one before.
 - **Tags are settled once a batch is finished.** A batch that is stopped (the container is restarted, for example) leaves them as they are, and they are acted on again after the restart.
 - **The optimizer's tags are never carried over** to a converted copy, and are not counted as a difference when the copy is compared with its original. Your own tags are carried over as usual.
 

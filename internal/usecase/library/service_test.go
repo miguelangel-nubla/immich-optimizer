@@ -38,6 +38,18 @@ type fakeAsset struct {
 	edits    []entity.LibraryEdit
 	deleted  bool // permanently
 	created  time.Time
+	// rev is what updatedAt shows; tagJob is Immich's work on the last
+	// change of the asset's tags, while it runs.
+	rev    int
+	tagJob *fakeTagJob
+}
+
+// fakeTagJob is what Immich does after a change of an asset's tags: it takes
+// the tags as they are when it starts, and when it ends those are the asset's
+// tags, whatever was changed meanwhile.
+type fakeTagJob struct {
+	tags  []string
+	reads int
 }
 
 // fakeImmich is an in-memory Immich that behaves like the real one where
@@ -75,6 +87,35 @@ type fakeImmich struct {
 	sharedAlbums  map[string]bool
 	neverReady    bool
 	afterList     func() // runs once the full listing is read
+	tagJobsStall  bool   // Immich never gets to its work on tag changes
+	tagJobsFast   bool   // Immich is done with it at the next look, not the second
+}
+
+// tagsChanged starts Immich's work on a change of the asset's tags. While
+// it runs, another change starts none: it is one the running work undoes.
+// The lock is held.
+func (f *fakeImmich) tagsChanged(a *fakeAsset) {
+	if a.tagJob == nil {
+		a.tagJob = &fakeTagJob{tags: append([]string(nil), a.TagIDs...)}
+	}
+}
+
+func (a *fakeAsset) endTagJob() {
+	if a.tagJob == nil {
+		return
+	}
+	a.TagIDs = a.tagJob.tags
+	a.tagJob = nil
+	a.rev++
+}
+
+// settle is Immich some time later: its work on every tag change is done.
+func (f *fakeImmich) settle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, a := range f.assets {
+		a.endTagJob()
+	}
 }
 
 func newFake() *fakeImmich {
@@ -281,6 +322,7 @@ func (f *fakeImmich) TagAssets(_ context.Context, tagID string, assetIDs []strin
 		a.TagIDs = append(a.TagIDs, tagID)
 		changed = append(changed, id)
 		f.tagCalls = append(f.tagCalls, "tag:"+tagID+":"+id)
+		f.tagsChanged(a)
 	}
 	return changed, nil
 }
@@ -303,11 +345,13 @@ func (f *fakeImmich) UntagAssets(_ context.Context, tagID string, assetIDs []str
 				kept = append(kept, t)
 			}
 		}
-		if len(kept) < len(a.TagIDs) {
+		was := len(a.TagIDs)
+		a.TagIDs = kept
+		if len(kept) < was {
 			changed = append(changed, id)
 			f.tagCalls = append(f.tagCalls, "untag:"+tagID+":"+id)
+			f.tagsChanged(a)
 		}
-		a.TagIDs = kept
 	}
 	return changed, nil
 }
@@ -334,7 +378,15 @@ func (f *fakeImmich) GetAsset(_ context.Context, id string) (*entity.LibraryAsse
 	if err != nil {
 		return nil, err
 	}
+	// Time passes with every look at the asset: Immich's work on a change
+	// of its tags is done at the second one after the change.
+	if a.tagJob != nil && !f.tagJobsStall {
+		if a.tagJob.reads++; a.tagJob.reads >= 2 || f.tagJobsFast {
+			a.endTagJob()
+		}
+	}
 	c := a.LibraryAsset
+	c.UpdatedAt = fmt.Sprintf("rev-%d", a.rev)
 	c.TagIDs = append([]string(nil), a.TagIDs...)
 	if id := f.tags[TagConvert]; f.convertAll && id != "" && !slices.Contains(c.TagIDs, id) {
 		c.TagIDs = append(c.TagIDs, id)
@@ -533,15 +585,25 @@ func (f *fakeImmich) ActivityCount(_ context.Context, albumID, assetID string) (
 	return f.activity[albumID+"/"+assetID], nil
 }
 
-func (f *fakeImmich) TagAsset(_ context.Context, assetID string, tagIDs []string) error {
+func (f *fakeImmich) TagAsset(_ context.Context, assetID string, tagIDs []string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	a, err := f.get(assetID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	a.TagIDs = append(a.TagIDs, tagIDs...)
-	return nil
+	changed := false
+	for _, t := range tagIDs {
+		if !slices.Contains(a.TagIDs, t) {
+			a.TagIDs = append(a.TagIDs, t)
+			f.tagCalls = append(f.tagCalls, "tag:"+t+":"+assetID)
+			changed = true
+		}
+	}
+	if changed {
+		f.tagsChanged(a)
+	}
+	return changed, nil
 }
 
 func (f *fakeImmich) Faces(_ context.Context, assetID string) ([]entity.LibraryFace, error) {
@@ -769,6 +831,8 @@ func newHarness(t *testing.T) *harness {
 		cfg: Config{ReadyTimeout: 50 * time.Millisecond, PollInterval: time.Millisecond, Version: "test"}}
 }
 
+// run is one run of library mode. Immich is done with every change of tags
+// made before it, and with the run's own before the test looks.
 func (h *harness) run() (Summary, error) {
 	h.t.Helper()
 	j, err := audit.Open(h.logPath)
@@ -776,6 +840,8 @@ func (h *harness) run() (Summary, error) {
 		h.t.Fatal(err)
 	}
 	defer j.Close()
+	h.im.settle()
+	defer h.im.settle()
 	return New(h.cfg, h.im, h.conv, j, nil).Run(context.Background())
 }
 
