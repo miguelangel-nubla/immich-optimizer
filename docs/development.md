@@ -149,7 +149,7 @@ It downloads about 90 MB and transcodes 4K in software, so it takes minutes and 
 
 #### The Android app
 
-`E2E_ANDROID=1 scripts/e2e-test.sh` also boots an Android emulator, installs the real Immich app and drives it: it logs in through the proxy, backs up an album and reads the app's own database to see what the app considers backed up. This is the test for [app sync](app-sync.md). Add `-run TestAndroid` to run only this.
+`E2E_ANDROID=1 scripts/e2e-test.sh` also boots an Android emulator, installs the real Immich app and drives it: it logs in through the proxy, backs up an album and reads the app's own database to see what the app considers backed up. At the end it asks Immich whether the phone's session is still as the login left it: a request of the proxy's own that does not name the app makes Immich write the session again. This is the test for [app sync](app-sync.md). Add `-run TestAndroid` to run only this.
 
 - It needs an Android SDK in `ANDROID_HOME` with the emulator and one system image: `sdkmanager "emulator" "platform-tools" "system-images;android-36;google_apis;arm64-v8a"` (`x86_64` instead of `arm64-v8a` on Intel/AMD, where it also needs KVM). The `google_apis` image is required, not `playstore`: reading the app's database takes root.
 - `scripts/android-emulator.sh up` creates the device in a temporary folder, boots it without a window and installs the app (downloaded once from Immich's releases, `IMMICH_APP_VERSION` picks the version); `down` stops and deletes it. The test script does both by itself; an emulator that is already up is reused and left running, which saves the boot when running the test repeatedly.

@@ -291,6 +291,18 @@ func setUpPhone(t *testing.T, proxyURL string, u *user, samples []string) phone 
 		p.shell("pm grant " + immichApp + " android.permission." + perm)
 	}
 
+	// An account with an album, as nearly every real one has: the album is
+	// where Immich writes while it answers the app's first sync.
+	album0 := map[string]any{"albumName": "on the server"}
+	var inAlbum []string
+	for _, a := range u.live(t) {
+		inAlbum = append(inAlbum, a.ID)
+	}
+	if len(inAlbum) > 0 {
+		album0["assetIds"] = inAlbum
+	}
+	must(t, u.key, http.MethodPost, "/albums", album0, nil)
+
 	p.shell("mkdir -p " + dir)
 	for _, s := range samples {
 		p.adb("push", filepath.Join(mediaDir, s), dir+"/"+s)
@@ -346,6 +358,23 @@ func received(t *testing.T, container string) int {
 		t.Fatalf("docker logs: %v", err)
 	}
 	return strings.Count(string(out), "Intercepted upload request")
+}
+
+// sessionsUntouched fails when Immich has written one of the user's sessions
+// again since the login that made it. Immich does that when a request under
+// a login names another app version than the session's, which is what the
+// proxy's own requests did: the phone's session lost its device, and a sync
+// that Immich 4 was answering meanwhile could end in an error.
+func (u *user) sessionsUntouched(t *testing.T) {
+	t.Helper()
+	var list []map[string]any
+	must(t, u.key, http.MethodGet, "/sessions", nil, &list)
+	for _, s := range list {
+		if s["updatedAt"] != s["createdAt"] {
+			t.Errorf("Immich wrote a session of the phone's account again after its login (made %v, written %v): a request under that login did not name the app; the session is now %v",
+				s["createdAt"], s["updatedAt"], s)
+		}
+	}
 }
 
 // assetOf returns the user's asset that was converted from the sample.
@@ -478,6 +507,7 @@ func TestAndroidAppBackup(t *testing.T) {
 		if id2 := u.assetOf(t, "photo.jpg"); id2 == id {
 			t.Fatalf("the deleted asset %s is still there", id)
 		}
+		u.sessionsUntouched(t)
 	})
 
 	// Library mode converts what is already in Immich and moves the
@@ -533,6 +563,7 @@ func TestAndroidAppBackup(t *testing.T) {
 		if live := u.live(t); len(live) != len(photos) {
 			t.Fatalf("Immich has %d assets, want the %d conversions", len(live), len(photos))
 		}
+		u.sessionsUntouched(t)
 	})
 
 	// What the app does with the proxy's error answers: 415 for a type no
@@ -576,6 +607,7 @@ func TestAndroidAppBackup(t *testing.T) {
 		eventuallyRestarting(t, p, 5*time.Minute, "the app to back everything up once the proxy works", func() bool {
 			return len(u.live(t)) == len(samples) && p.queryInt(sqlNotBackedUp) == 0
 		})
+		u.sessionsUntouched(t)
 	}
 
 	t.Run("the app copes with refused and failed conversions", func(t *testing.T) {
