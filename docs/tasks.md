@@ -73,7 +73,8 @@ tasks:
 - **The first accepted result is used.** A task with `accept_larger` whose result is within the limit ends the list, also when a task after it would have made the file smaller. Put the tasks in the order you prefer them.
 - **A result over the limit is handled like one that is not smaller**: the next task is tried, and the original is uploaded when no result is accepted.
 - **The result is checked like any other** (see "The check" above) before it replaces the original.
-- It is set on each task: there is no top-level default. On a task with an empty command, and on `downloads`, it means nothing.
+- It is set on each task: there is no top-level default.
+- On a task with an empty command, and on `downloads`, it is an error at startup: the first uploads the file as it is, and a download is used whatever its size.
 - The log says so: `Converted IMG_1234.jpg (proxy): 143.62 KB -> 144.10 KB, not smaller but within the accept_larger (64KB) of task add-missing-date`.
 
 **Do not re-encode just to add metadata.** A task that converts a photo to a lossy format and then writes metadata loses quality on every photo it is allowed to enlarge. For photos that only need the metadata, a task that copies the file and writes into the copy (ExifTool) keeps the picture as it is.

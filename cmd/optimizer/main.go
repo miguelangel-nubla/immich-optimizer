@@ -452,8 +452,8 @@ func loadTasks(configFile string) (*entity.Config, error) {
 		}
 		// A task without a command uploads the file itself: there is no
 		// result that could be larger.
-		if strings.TrimSpace(c.Tasks[i].Command) == "" {
-			larger = entity.Allowance{}
+		if !larger.IsZero() && strings.TrimSpace(c.Tasks[i].Command) == "" {
+			return nil, fmt.Errorf("error validating config: task %s has accept_larger (%s) and no command: a task without a command uploads the file as it is, so there is no result to accept", c.Tasks[i].Name, c.Tasks[i].AcceptLarger)
 		}
 		c.Tasks[i].Larger = larger
 		if err := initTask(&c.Tasks[i]); err != nil {
@@ -466,7 +466,9 @@ func loadTasks(configFile string) (*entity.Config, error) {
 		c.Downloads[i].MotionPhotos = entity.MotionPhotosKeep
 		c.Downloads[i].GainMaps = entity.GainMapsKeep
 		// A download is used whatever its size.
-		c.Downloads[i].Larger = entity.Allowance{}
+		if strings.TrimSpace(c.Downloads[i].AcceptLarger) != "" {
+			return nil, fmt.Errorf("error validating config: download task %s has accept_larger (%s): a download is used whatever its size", c.Downloads[i].Name, c.Downloads[i].AcceptLarger)
+		}
 		if c.Downloads[i].Command == "" {
 			return nil, fmt.Errorf("error validating config: download task %s has no command", c.Downloads[i].Name)
 		}

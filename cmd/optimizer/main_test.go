@@ -602,8 +602,11 @@ func TestLoadTasksAcceptLarger(t *testing.T) {
 		{"tasks:\n" + task + "    accept_larger: 1.5 MB\n", entity.Allowance{Bytes: 3 << 19}, false},
 		{"tasks:\n" + task + "    accept_larger: 10%\n", entity.Allowance{Percent: 10}, false},
 		{"tasks:\n" + task + "    accept_larger: \"2.5%\"\n", entity.Allowance{Percent: 2.5}, false},
-		// A task without a command has no result to accept.
-		{"tasks:\n  - name: t\n    command: \"\"\n    extensions: [jpg]\n    accept_larger: 10%\n", entity.Allowance{}, false},
+		// A task without a command has no result to accept: zero is all
+		// it can say.
+		{"tasks:\n  - name: t\n    command: \"\"\n    extensions: [jpg]\n    accept_larger: 0\n", entity.Allowance{}, false},
+		{"tasks:\n  - name: t\n    command: \"\"\n    extensions: [jpg]\n    accept_larger: 10%\n", entity.Allowance{}, true},
+		{"tasks:\n  - name: t\n    command: \"  \"\n    extensions: [jpg]\n    accept_larger: 64KB\n", entity.Allowance{}, true},
 		// A number without a unit could be bytes or percent.
 		{"tasks:\n" + task + "    accept_larger: 64\n", entity.Allowance{}, true},
 		{"tasks:\n" + task + "    accept_larger: true\n", entity.Allowance{}, true},
@@ -617,7 +620,7 @@ func TestLoadTasksAcceptLarger(t *testing.T) {
 		}
 		cfg, err := loadTasks(p)
 		if c.wantErr {
-			if err == nil || !strings.Contains(err.Error(), "task t accept_larger") {
+			if err == nil || !strings.Contains(err.Error(), "task t") || !strings.Contains(err.Error(), "accept_larger") {
 				t.Errorf("%q: err = %v", c.yaml, err)
 			}
 			continue
@@ -635,8 +638,8 @@ func TestLoadTasksAcceptLarger(t *testing.T) {
 	if err := os.WriteFile(p, []byte("downloads:\n"+task+"    accept_larger: 10%\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := loadTasks(p); err != nil || !cfg.Downloads[0].Larger.IsZero() {
-		t.Errorf("downloads: %v", err)
+	if _, err := loadTasks(p); err == nil || !strings.Contains(err.Error(), "download task t has accept_larger") {
+		t.Errorf("downloads: err = %v", err)
 	}
 }
 
