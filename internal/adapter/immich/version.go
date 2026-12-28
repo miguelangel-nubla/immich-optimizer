@@ -37,7 +37,7 @@ var (
 	// tested with: the one the end-to-end tests run and the API contract in
 	// testdata describes. scripts/bump-immich.sh moves the three together,
 	// and a test keeps them the same.
-	TestedVersion = Version{Major: 4, Minor: 0, Patch: 0}
+	TestedVersion = Version{Major: 4, Minor: 0, Patch: 1}
 )
 
 // ServerVersion asks Immich for its version. Immich answers that without
