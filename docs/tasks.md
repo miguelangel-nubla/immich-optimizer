@@ -73,6 +73,7 @@ tasks:
 - **The first accepted result is used.** A task with `accept_larger` whose result is within the limit ends the list, also when a task after it would have made the file smaller. Put the tasks in the order you prefer them.
 - **A result over the limit is handled like one that is not smaller**: the next task is tried, and the original is uploaded when no result is accepted.
 - **The result is checked like any other** (see "The check" above) before it replaces the original.
+- **Library mode still compares the copy with the original.** It replaces a photo only with a copy that Immich reads the same date, time zone, description, camera and location from ([what is compared](library-details.md#what-is-carried-over-and-what-is-not)). A task that writes one of those is refused there, whatever the size of its result; it is for uploads, through the proxy or a watch folder.
 - It is set on each task: there is no top-level default.
 - On a task with an empty command, and on `downloads`, it is an error at startup: the first uploads the file as it is, and a download is used whatever its size.
 - The log says so: `Converted IMG_1234.jpg (proxy): 143.62 KB -> 144.10 KB, not smaller but within the accept_larger (64KB) of task add-missing-date`.
