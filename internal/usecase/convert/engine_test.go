@@ -511,3 +511,77 @@ func TestConvertChecksAreLimited(t *testing.T) {
 		}
 	}
 }
+
+// A result that is not smaller is delivered when its task accepts it
+// (accept_larger), with its marker, and only after the same check as any
+// other result that replaces an original.
+func TestConvertDeliversAnAcceptedLargerResult(t *testing.T) {
+	out, cleanup, cleaned := output(t, "file-130.jpg", 120)
+	proc := &fakeProc{fn: func(context.Context, string) (*entity.ProcessResult, error) {
+		return &entity.ProcessResult{ProcessedFilePath: out, ProcessedFilename: "file-130.jpg", OriginalSize: 100, ProcessedSize: 120,
+			Task: "exif", AcceptLarger: entity.Allowance{Percent: 25}, Cleanup: cleanup}, nil
+	}}
+	store := &fakeStore{}
+	chk := &fakeChecker{}
+	e := New(Config{Tasks: jpgTasks, MaxConcurrent: 1, Checker: chk}, proc, store, quiet())
+	in := input(t, 100)
+	res, err := e.Convert(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != entity.OutcomeOptimized || res.DeliverPath != out || res.DeliverName != "orig.jpg" || res.OutputSize != 120 {
+		t.Fatalf("unexpected result %+v", res)
+	}
+	if res.Marker == nil || res.Marker.Task != "exif" || res.Marker.Size != 100 || res.Marker.OutputSize != 120 {
+		t.Errorf("marker = %+v", res.Marker)
+	}
+	if !res.Checked || len(chk.got) != 2 || chk.got[0] != in.Path || chk.got[1] != out {
+		t.Errorf("the result was not checked: checked %v, asked %v", res.Checked, chk.got)
+	}
+	if *cleaned || store.count() != 0 {
+		t.Errorf("cleaned %v, saved %d", *cleaned, store.count())
+	}
+	res.Release()
+}
+
+// The check does not depend on why a result is used: one that is larger and
+// accepted, and is not a valid photo, fails like a smaller one would.
+func TestConvertRefusesAnInvalidAcceptedLargerResult(t *testing.T) {
+	for name, chk := range map[string]*fakeChecker{
+		"invalid": {err: errors.New("converted image cannot be decoded: truncated")},
+		"tiny":    {sizeErr: errors.New("160x120 against 6000x4000")},
+	} {
+		out, cleanup, cleaned := output(t, "file-131.jpg", 120)
+		proc := &fakeProc{fn: func(context.Context, string) (*entity.ProcessResult, error) {
+			return &entity.ProcessResult{ProcessedFilePath: out, ProcessedFilename: "file-131.jpg", OriginalSize: 100, ProcessedSize: 120,
+				AcceptLarger: entity.Allowance{Bytes: 20}, Cleanup: cleanup}, nil
+		}}
+		store := &fakeStore{}
+		e := New(Config{Tasks: jpgTasks, MaxConcurrent: 1, Checker: chk}, proc, store, quiet())
+		_, err := e.Convert(context.Background(), input(t, 100))
+		var ce *entity.ConversionError
+		if !errors.As(err, &ce) || ce.Undone == nil || store.count() != 1 || !*cleaned {
+			t.Errorf("%s: err = %v, saved %d, cleaned %v", name, err, store.count(), *cleaned)
+		}
+	}
+}
+
+// A result larger than its task accepts is not used, and not checked: the
+// original is delivered, as when nothing larger is accepted.
+func TestConvertLargerThanAcceptedIsUnchanged(t *testing.T) {
+	out, cleanup, cleaned := output(t, "file-132.jpg", 121)
+	proc := &fakeProc{fn: func(context.Context, string) (*entity.ProcessResult, error) {
+		return &entity.ProcessResult{ProcessedFilePath: out, ProcessedFilename: "file-132.jpg", OriginalSize: 100, ProcessedSize: 121,
+			AcceptLarger: entity.Allowance{Bytes: 20}, Cleanup: cleanup}, nil
+	}}
+	chk := &fakeChecker{err: errors.New("must not be asked")}
+	e := New(Config{Tasks: jpgTasks, MaxConcurrent: 1, Checker: chk}, proc, &fakeStore{}, quiet())
+	in := input(t, 100)
+	res, err := e.Convert(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != entity.OutcomeUnchanged || res.DeliverPath != in.Path || res.Marker != nil || !*cleaned || chk.got != nil {
+		t.Fatalf("unexpected result %+v, cleaned %v, checked %v", res, *cleaned, chk.got)
+	}
+}

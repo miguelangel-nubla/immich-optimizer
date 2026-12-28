@@ -118,7 +118,8 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 
 	var attempts []entity.TaskAttempt
 	var result *entity.ProcessResult
-	// kept is the result of a task that did not make the file smaller, kept
+	// kept is the result of a task that was not accepted (see
+	// entity.ProcessResult.Accepted), kept
 	// while the tasks after it try: if none does better, it is the answer
 	// (the original is then delivered), not a failure.
 	var kept *entity.ProcessResult
@@ -156,6 +157,13 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 			attempt.ExitCode = 0
 			fp.taskName, fp.taskCommand = task.Name, task.Command
 			result, convErr = fp.processResults()
+			// What a task accepts beyond "smaller" is its own setting. A
+			// task without a command hands on the file itself, and a
+			// download is used whatever its size: neither has a result to
+			// accept.
+			if convErr == nil && !download && strings.TrimSpace(task.Command) != "" {
+				result.AcceptLarger = task.Larger
+			}
 		}
 		attempt.Duration = time.Since(start)
 		if convErr != nil {
@@ -171,20 +179,26 @@ func (fp *fileProcessor) process(ctx context.Context, filePath string, tasks []e
 			continue
 		}
 		attempts = append(attempts, attempt)
-		// A command whose result is not smaller: a later task may do better.
-		// Until one does, the first such result stands. A task without a
-		// command (upload as it is) is always the answer. Download tasks are
-		// for compatibility, not size: the first that works is used.
-		if !download && strings.TrimSpace(task.Command) != "" && result.ProcessedSize >= result.OriginalSize && (kept != nil || fp.anyTakes(tasks[i+1:])) {
+		// A command whose result is not accepted (it is not smaller, or
+		// larger than the task's accept_larger allows): a later task may do
+		// better. Until one does, the first such result stands. A task
+		// without a command (upload as it is) is always the answer. Download
+		// tasks are for compatibility, not size: the first that works is used.
+		if !download && strings.TrimSpace(task.Command) != "" && !result.Accepted() && (kept != nil || fp.anyTakes(tasks[i+1:])) {
 			if kept == nil {
 				if kept, err = fp.keepAside(result); err != nil {
 					return nil, err
 				}
 			}
+			larger := task.Larger
 			result = nil
 			fp.cleanWorkDir()
 			if fp.anyTakes(tasks[i+1:]) {
-				fp.logf("task %s did not make %s smaller: trying the next task", task.Name, fp.originalFilename)
+				if larger.IsZero() {
+					fp.logf("task %s did not make %s smaller: trying the next task", task.Name, fp.originalFilename)
+				} else {
+					fp.logf("task %s made %s larger than its accept_larger (%s) allows: trying the next task", task.Name, fp.originalFilename, larger)
+				}
 				continue
 			}
 		}

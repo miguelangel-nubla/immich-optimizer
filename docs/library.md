@@ -93,7 +93,7 @@ For example, versions before 0.4 did not mark what they converted. If your earli
 
 ### How tags behave
 
-- **A tag is acted on once.** `convert` is removed as soon as the asset is settled: converted, kept as it is because converting did not make it smaller, or skipped for good (no task handles its type, for example).
+- **A tag is acted on once.** `convert` is removed as soon as the asset is settled: converted, kept as it is because the result of converting it was not used (it was not smaller, or larger than its task [accepts](tasks.md#accepting-a-larger-result)), or skipped for good (no task handles its type, for example).
 - **`convert` stays** when the reason may go away by itself, such as a file Immich has not finished reading, and when the conversion failed. A failed asset is not tried again while it has `failed`.
 - **Tagging again tries again.** A photo kept as it is because converting did not help is converted again when you tag it again, with your tasks as they are then.
 - **`keep` wins** over every `convert` tag.
@@ -113,7 +113,7 @@ Tagging a photo that is already converted `convert` (or `convert/<profile>`) con
 Your tasks (or the profile) need a task for the converted file's type for that: JPEG XL, for example. Without one, the tag is removed and nothing happens. The bundled profiles pass JPEG XL through as it is.
 
 - The previous copy goes to the trash, like any original, and the new one takes its place with everything carried over.
-- The result is used only when it is smaller. Otherwise the photo, and its record, stay exactly as they are.
+- The result is used only when it is smaller, or no larger than its task [accepts](tasks.md#accepting-a-larger-result). Otherwise the photo, and its record, stay exactly as they are.
 - Its [record](marker.md) keeps every version. The first is still the original your phone has, so the phone keeps counting the photo as backed up.
 - With a lossy task, quality is lost a second time.
 

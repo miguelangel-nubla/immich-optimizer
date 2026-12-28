@@ -47,10 +47,12 @@ type ConvertInput struct {
 type ConvertOutcome int
 
 const (
-	// OutcomeOptimized means the processed output is smaller and is delivered.
+	// OutcomeOptimized means the processed output is delivered: it is
+	// smaller, or no larger than its task accepts (accept_larger).
 	OutcomeOptimized ConvertOutcome = iota
-	// OutcomeUnchanged means conversion succeeded but gave no size reduction;
-	// the original input is delivered.
+	// OutcomeUnchanged means conversion succeeded but its result is not
+	// used (it is not smaller, or larger than its task accepts); the
+	// original input is delivered.
 	OutcomeUnchanged
 )
 

@@ -20,10 +20,10 @@ tasks:
 
 **1. The file's extension selects the tasks.** Every task that lists the extension is a candidate, in the order the tasks appear in the file. A task with an empty command (upload as it is) ends the list: no task after it is tried, so put it last.
 
-**2. The candidates run in turn, until one makes the file smaller.** The next one is tried when a task:
+**2. The candidates run in turn, until the result of one is accepted.** A result is accepted when it is smaller than the original, or no larger than the task's [`accept_larger`](#accepting-a-larger-result) allows. The next task is tried when a task:
 
 - fails, or does not leave exactly one file with content in the output folder;
-- gives an output that is not smaller than the original.
+- gives an output that is not accepted.
 
 When a command exits, whatever it left running in the background is stopped.
 
@@ -31,21 +31,52 @@ When a command exits, whatever it left running in the background is stopped.
 
 | Result | What happens |
 |---|---|
-| A task made the file smaller, and its output passes the check below | the output is uploaded, under the original name with the new extension |
-| Tasks worked, but none made the file smaller | the original is uploaded unchanged |
+| The output of a task is accepted, and passes the check below | the output is uploaded, under the original name with the new extension |
+| Tasks worked, but no output was accepted | the original is uploaded unchanged |
 | Every task failed, or the output is empty or fails the check | nothing is uploaded, and the original is kept in the [undone folder](undone.md) |
-| The [time for the file](configuration.md#tasks) ran out before its tasks were through | the same, also when an earlier task had worked without making the file smaller: the task that was cut short might have |
+| The [time for the file](configuration.md#tasks) ran out before its tasks were through | the same, also when an earlier task had worked without its output being accepted: that of the task that was cut short might have been |
 | No task lists the extension | the file is refused, and kept in the undone folder unless [`IO_UNDONE_UNMATCHED`](configuration.md#undone-folder-and-audit-log) is `false` |
 
-**The check.** An output that is smaller than the original must be a photo or video that:
+**The check.** An output that is to be uploaded in place of the original, smaller or not, must be a photo or video that:
 
 - decodes completely;
 - is not a single flat colour, unless the original is;
 - is not tiny next to the original: less than 1/16 of its width and height, which is a preview inside the file rather than the photo.
 
+The check and the size rule are separate: the size rule says whether an output is used, the check whether it is fit to be. An output that is not used is not checked.
+
 **List every type you want to accept**, with an empty command for those you do not convert: a type without a task is refused.
 
 `downloads` tasks are for compatibility and work differently: the first one that works is used, whatever its size. See [Downloads](#downloads).
+
+## Accepting a larger result
+
+A task that does more than make files smaller, such as one that writes missing metadata into a photo, can give a result a little larger than the original. By default that result is thrown away and the original is uploaded. `accept_larger` on a task says **how much larger than the original its result may be and still be used**:
+
+```yaml
+tasks:
+  - name: add-missing-date
+    accept_larger: 64KB            # or a share of the original's size: 10%
+    command: ./add-date.sh
+    extensions: [jpg, jpeg]
+```
+
+| Value | A result is used when it is |
+|---|---|
+| not set, or `0` | smaller than the original (built-in default) |
+| a size: `500B`, `64KB`, `1.5MB`, `1GB` | at most that much larger than the original |
+| a percentage: `10%` | at most that share of the original's size larger: up to 1.1 MB for an original of 1 MB |
+
+- **It is one or the other**, a size or a percentage, and a number needs its unit: `64` alone is an error at startup. 1 KB is 1024 bytes, as in the log.
+- **There is no "any size".** A limit keeps a conversion that went wrong from replacing a photo with a far larger file. A generous one, like `200%`, does when you do not want to think about it.
+- **It applies in every mode**: uploads through the proxy, watch folders and library mode.
+- **The first accepted result is used.** A task with `accept_larger` whose result is within the limit ends the list, also when a task after it would have made the file smaller. Put the tasks in the order you prefer them.
+- **A result over the limit is handled like one that is not smaller**: the next task is tried, and the original is uploaded when no result is accepted.
+- **The result is checked like any other** (see "The check" above) before it replaces the original.
+- It is set on each task: there is no top-level default. On a task with an empty command, and on `downloads`, it means nothing.
+- The log says so: `Converted IMG_1234.jpg (proxy): 143.62 KB -> 144.10 KB, not smaller but within the accept_larger (64KB) of task add-missing-date`.
+
+**Do not re-encode just to add metadata.** A task that converts a photo to a lossy format and then writes metadata loses quality on every photo it is allowed to enlarge. For photos that only need the metadata, a task that copies the file and writes into the copy (ExifTool) keeps the picture as it is.
 
 ## Writing a command
 

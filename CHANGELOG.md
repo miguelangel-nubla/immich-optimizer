@@ -2,6 +2,12 @@
 
 What changes for someone who runs the optimizer: behaviour, settings, files. The release notes on GitHub list every commit as well.
 
+## Unreleased
+
+- **A task can accept a result that is larger than the original** ([#23](https://github.com/miguelangel-nubla/immich-optimizer/issues/23)). The new [`accept_larger`](docs/tasks.md#accepting-a-larger-result) on a task says how much larger its result may be and still be used, as a size (`64KB`) or as a share of the original's size (`10%`). It is for tasks that do more than shrink, such as one that writes a missing date into a photo: their result was thrown away whenever it came out larger. It applies in every mode. Without it nothing changes: a result is used only when it is smaller.
+- **Every result that replaces an original is checked, whatever its size.** The check (a photo or video that decodes, is not a flat colour and is not tiny next to the original) was tied to the result being smaller. It is now asked of a result that is used for being within `accept_larger` too.
+- The watch folder's log line for a converted file reads `Converted file uploaded` instead of `Optimized file uploaded`: the file is not always smaller now.
+
 ## 0.5.0 (2026-12-22)
 
 The mobile app's first sync works through the proxy with Immich 4, the optimizer checks Immich's version before it starts, and library mode got a round of fixes. Nothing to change when upgrading from 0.4.4, as long as Immich is 3.0 or newer (3.2 for library mode). Two things behave differently: until Immich answers, the proxy's port is closed and the container is not healthy; and a file whose tasks ran out of time goes to the undone folder instead of being uploaded unchanged.

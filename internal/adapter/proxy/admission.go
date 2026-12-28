@@ -20,7 +20,8 @@ import (
 const (
 	// copiesPerUpload is how many times its own size an upload can take in
 	// the temp folder: the request as received, the file taken out of it,
-	// and the converted result (which is kept only when it is smaller).
+	// and the converted result (which is kept only when it is smaller, or
+	// no larger than its task's accept_larger allows: an estimate then).
 	copiesPerUpload = 3
 	// admissionWait is how long an upload is held for room before it is
 	// turned away. Reverse proxies in front commonly give up after a minute.

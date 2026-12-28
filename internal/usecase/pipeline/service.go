@@ -401,7 +401,7 @@ func (s *Service) processFile(ctx context.Context, path string) fileOutcome {
 	s.record(audit.Delivered(entity.SourceWatcher, in.Filename, res, up))
 
 	if res.Outcome == entity.OutcomeOptimized {
-		s.logger.Printf("Optimized file uploaded: %s -> %s",
+		s.logger.Printf("Converted file uploaded: %s -> %s",
 			utils.HumanReadableSize(res.OriginalSize), utils.HumanReadableSize(res.OutputSize))
 	} else {
 		s.logger.Printf("Original file uploaded (no optimization achieved)")

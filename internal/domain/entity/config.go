@@ -14,6 +14,11 @@ type Task struct {
 	// map). Empty in the tasks file means "use the top-level default"; after
 	// loading it always holds one of the GainMaps* values.
 	GainMaps string `mapstructure:"gain_maps"`
+	// AcceptLarger is "accept_larger" as written in the tasks file: how much
+	// larger than the original the task's result may be and still be used.
+	// Larger is that value once the file is loaded.
+	AcceptLarger string    `mapstructure:"accept_larger"`
+	Larger       Allowance `mapstructure:"-"`
 }
 
 // Values of "gain_maps" in the tasks file: what a task does with an HDR

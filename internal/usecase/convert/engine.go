@@ -44,7 +44,8 @@ type Config struct {
 	// convert (library mode records its own, richer entries).
 	Audit *audit.Log
 	// Checker refuses, in every mode, a result that is not a valid photo or
-	// video or is tiny next to its original.
+	// video or is tiny next to its original. It is asked of every result
+	// that is to be used, smaller than the original or not.
 	Checker port.OutputChecker
 }
 
@@ -178,12 +179,17 @@ func (e *Engine) Convert(ctx context.Context, in entity.ConvertInput) (*entity.C
 
 	inExt := filepath.Ext(in.Filename)
 	checked := false
-	if res.ProcessedSize < res.OriginalSize && e.cfg.Checker != nil {
+	// Two separate questions. Whether the result is used in place of the
+	// original is the result's own answer: smaller, or no larger than its
+	// task accepts. Whether it is fit to be used is the check below, asked
+	// of every result that is used, whatever made it so.
+	accepted := res.Accepted()
+	if accepted && e.cfg.Checker != nil {
 		// Whatever replaces the original, in every mode, must be a photo or
 		// video that can be read: a task can exit cleanly and still leave a
-		// truncated or broken file (a full disk). And a valid, much smaller
-		// file is exactly what a wrong conversion looks like too: the
-		// thumbnail of a photo instead of the photo.
+		// truncated or broken file (a full disk). And a valid file of far
+		// fewer pixels is exactly what a wrong conversion looks like too:
+		// the thumbnail of a photo instead of the photo.
 		err := e.cfg.Checker.Check(pctx, in.Path, res.ProcessedFilePath)
 		if err == nil {
 			err = e.cfg.Checker.CheckSize(pctx, in.Path, res.ProcessedFilePath)
@@ -202,7 +208,7 @@ func (e *Engine) Convert(ctx context.Context, in entity.ConvertInput) (*entity.C
 		checked = true
 	}
 	free()
-	if res.ProcessedSize < res.OriginalSize {
+	if accepted {
 		outExt := filepath.Ext(res.ProcessedFilename)
 		if outExt == "" {
 			outExt = filepath.Ext(res.ProcessedFilePath)
@@ -253,16 +259,26 @@ func (e *Engine) Convert(ctx context.Context, in entity.ConvertInput) (*entity.C
 		if res.GainMapDropped {
 			note += ", HDR gain map dropped"
 		}
-		e.infof("Optimized %s (%s%s): %s -> %s", in.Filename, in.Source, note,
-			utils.HumanReadableSize(r.OriginalSize), utils.HumanReadableSize(r.OutputSize))
+		if r.OutputSize < r.OriginalSize {
+			e.infof("Optimized %s (%s%s): %s -> %s", in.Filename, in.Source, note,
+				utils.HumanReadableSize(r.OriginalSize), utils.HumanReadableSize(r.OutputSize))
+		} else {
+			e.infof("Converted %s (%s%s): %s -> %s, not smaller but within the accept_larger (%s) of task %s", in.Filename, in.Source, note,
+				utils.HumanReadableSize(r.OriginalSize), utils.HumanReadableSize(r.OutputSize), res.AcceptLarger, res.Task)
+		}
 		return r, nil
 	}
 
-	// Conversion succeeded but gave no gain: deliver the original. The
-	// processed output is not needed any more.
+	// Conversion succeeded but its result is not used: deliver the original.
+	// The processed output is not needed any more.
 	release()
-	e.infof("No size reduction for %s (%s), delivering original (%s)", in.Filename, in.Source,
-		utils.HumanReadableSize(res.OriginalSize))
+	if res.AcceptLarger.IsZero() {
+		e.infof("No size reduction for %s (%s), delivering original (%s)", in.Filename, in.Source,
+			utils.HumanReadableSize(res.OriginalSize))
+	} else {
+		e.infof("Result for %s (%s) is %s, more than the accept_larger (%s) of task %s allows over the original's %s: delivering original", in.Filename, in.Source,
+			utils.HumanReadableSize(res.ProcessedSize), res.AcceptLarger, res.Task, utils.HumanReadableSize(res.OriginalSize))
+	}
 	return &entity.ConvertResult{
 		Outcome:      entity.OutcomeUnchanged,
 		DeliverPath:  in.Path,

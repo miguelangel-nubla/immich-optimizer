@@ -47,6 +47,66 @@ func TestNextTaskWhenNotSmaller(t *testing.T) {
 	}
 }
 
+// A task with accept_larger whose result is no larger than that is the
+// answer: no later task is tried, and the result says it is accepted.
+func TestAcceptLargerResultIsFinal(t *testing.T) {
+	in := inputFile(t, "a.jpg", []byte("a photo of a few dozen bytes, for the tasks to work on"))
+	for name, larger := range map[string]entity.Allowance{"percent": {Percent: 100}, "size": {Bytes: 1 << 10}} {
+		grows := jpgTask("grows", growCommand)
+		grows.Larger = larger
+		res, err := NewLocalProcessor(nil, "").Process(context.Background(), in, []entity.Task{grows, jpgTask("shrinks", shrinkCommand)})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.Task != "grows" || res.ProcessedSize != 2*res.OriginalSize || !res.Accepted() {
+			t.Errorf("%s: result of %s, %d -> %d bytes, accepted %v", name, res.Task, res.OriginalSize, res.ProcessedSize, res.Accepted())
+		}
+		res.Cleanup()
+	}
+}
+
+// A result larger than accept_larger allows is handled like any result that
+// is not smaller: the next task is tried, and when none does better it is
+// the answer, not accepted (the engine then delivers the original).
+func TestLargerThanAcceptedGoesToTheNextTask(t *testing.T) {
+	in := inputFile(t, "a.jpg", []byte("a photo of a few dozen bytes, for the tasks to work on"))
+	grows := jpgTask("grows", growCommand)
+	grows.Larger = entity.Allowance{Percent: 50}
+	res, err := NewLocalProcessor(nil, "").Process(context.Background(), in, []entity.Task{grows, jpgTask("shrinks", shrinkCommand)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != "shrinks" || !res.Accepted() {
+		t.Errorf("result of %s, %d -> %d bytes", res.Task, res.OriginalSize, res.ProcessedSize)
+	}
+	res.Cleanup()
+
+	res, err = NewLocalProcessor(nil, "").Process(context.Background(), in, []entity.Task{grows, jpgTask("fails", "exit 3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != "grows" || res.Accepted() {
+		t.Errorf("result of %s, %d -> %d bytes, accepted %v", res.Task, res.OriginalSize, res.ProcessedSize, res.Accepted())
+	}
+	res.Cleanup()
+}
+
+// accept_larger means nothing on a task without a command: the file itself
+// is not a result that was accepted.
+func TestAcceptLargerDoesNotApplyToPassthrough(t *testing.T) {
+	in := inputFile(t, "a.jpg", []byte("a photo of a few dozen bytes, for the tasks to work on"))
+	asIs := jpgTask("as-is", "")
+	asIs.Larger = entity.Allowance{Percent: 100}
+	res, err := NewLocalProcessor(nil, "").Process(context.Background(), in, []entity.Task{asIs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Cleanup()
+	if res.Accepted() {
+		t.Errorf("a file passed through (%d -> %d bytes) counts as a conversion", res.OriginalSize, res.ProcessedSize)
+	}
+}
+
 // When no later task does better, the first result is the answer (the engine
 // then delivers the original), not a failure; its file is removed with it.
 func TestNotSmallerResultKeptWhenLaterTasksFail(t *testing.T) {

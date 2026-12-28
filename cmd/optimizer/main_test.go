@@ -589,6 +589,57 @@ func TestLoadTasksGainMapsPolicy(t *testing.T) {
 	}
 }
 
+func TestLoadTasksAcceptLarger(t *testing.T) {
+	task := "  - name: t\n    command: \"true\"\n    extensions: [jpg]\n"
+	cases := []struct {
+		yaml    string
+		want    entity.Allowance
+		wantErr bool
+	}{
+		{"tasks:\n" + task, entity.Allowance{}, false},
+		{"tasks:\n" + task + "    accept_larger: 0\n", entity.Allowance{}, false},
+		{"tasks:\n" + task + "    accept_larger: 64KB\n", entity.Allowance{Bytes: 64 << 10}, false},
+		{"tasks:\n" + task + "    accept_larger: 1.5 MB\n", entity.Allowance{Bytes: 3 << 19}, false},
+		{"tasks:\n" + task + "    accept_larger: 10%\n", entity.Allowance{Percent: 10}, false},
+		{"tasks:\n" + task + "    accept_larger: \"2.5%\"\n", entity.Allowance{Percent: 2.5}, false},
+		// A task without a command has no result to accept.
+		{"tasks:\n  - name: t\n    command: \"\"\n    extensions: [jpg]\n    accept_larger: 10%\n", entity.Allowance{}, false},
+		// A number without a unit could be bytes or percent.
+		{"tasks:\n" + task + "    accept_larger: 64\n", entity.Allowance{}, true},
+		{"tasks:\n" + task + "    accept_larger: true\n", entity.Allowance{}, true},
+		{"tasks:\n" + task + "    accept_larger: -10%\n", entity.Allowance{}, true},
+		{"tasks:\n" + task + "    accept_larger: lots\n", entity.Allowance{}, true},
+	}
+	for _, c := range cases {
+		p := filepath.Join(t.TempDir(), "tasks.yaml")
+		if err := os.WriteFile(p, []byte(c.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadTasks(p)
+		if c.wantErr {
+			if err == nil || !strings.Contains(err.Error(), "task t accept_larger") {
+				t.Errorf("%q: err = %v", c.yaml, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", c.yaml, err)
+			continue
+		}
+		if cfg.Tasks[0].Larger != c.want {
+			t.Errorf("%q: accept_larger = %+v, want %+v", c.yaml, cfg.Tasks[0].Larger, c.want)
+		}
+	}
+	// A download is used whatever its size.
+	p := filepath.Join(t.TempDir(), "tasks.yaml")
+	if err := os.WriteFile(p, []byte("downloads:\n"+task+"    accept_larger: 10%\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadTasks(p); err != nil || !cfg.Downloads[0].Larger.IsZero() {
+		t.Errorf("downloads: %v", err)
+	}
+}
+
 func TestLoadTasksMotionPhotosPolicy(t *testing.T) {
 	task := func(extra string) string {
 		return "  - name: t\n    command: \"\"\n    extensions: [jpg]\n" + extra

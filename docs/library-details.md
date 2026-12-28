@@ -118,8 +118,8 @@ There is nothing more to do for these:
 |---|---|
 | No task converts its type: the task for it uploads it as it is, or there is none | there is nothing to convert. For a photo already converted, this is the usual case: the bundled profiles have no task for JPEG XL |
 | Tagged `keep` as well | `keep` wins. Once you remove `keep`, tag it `convert` again |
-| It does not get smaller 📝 | the original is kept and marked as kept. Tagging it again tries again, with your tasks as they are then |
-| An asset that is already converted, and converting it again does not make it smaller | it stays exactly as it is, record included |
+| The result is not used: it is not smaller, or it is larger than its task [accepts](tasks.md#accepting-a-larger-result) 📝 | the original is kept and marked as kept. Tagging it again tries again, with your tasks as they are then |
+| An asset that is already converted, and the result of converting it again is not used | it stays exactly as it is, record included |
 | A motion photo whose video Immich did not extract 📝 | converting the photo would lose the video |
 | A motion photo with `motion_photos: keep` or `drop_photo` 📝 | the result would hide or drop a part of it. Use `drop_video`, as the bundled profiles do |
 | Has comments or likes in a shared album | they belong to the asset and cannot be moved to the copy |

@@ -446,6 +446,16 @@ func loadTasks(configFile string) (*entity.Config, error) {
 		if !entity.ValidGainMaps(c.Tasks[i].GainMaps) {
 			return nil, fmt.Errorf("error validating config: %s", gainMapsError("task "+c.Tasks[i].Name, c.Tasks[i].GainMaps))
 		}
+		larger, err := entity.ParseAllowance(c.Tasks[i].AcceptLarger)
+		if err != nil {
+			return nil, fmt.Errorf("error validating config: task %s accept_larger must be %s, got %q: %w", c.Tasks[i].Name, entity.AllowanceSyntax, c.Tasks[i].AcceptLarger, err)
+		}
+		// A task without a command uploads the file itself: there is no
+		// result that could be larger.
+		if strings.TrimSpace(c.Tasks[i].Command) == "" {
+			larger = entity.Allowance{}
+		}
+		c.Tasks[i].Larger = larger
 		if err := initTask(&c.Tasks[i]); err != nil {
 			return nil, fmt.Errorf("error validating config: %w", err)
 		}
@@ -455,6 +465,8 @@ func loadTasks(configFile string) (*entity.Config, error) {
 		// A download is converted as it is stored: nothing is split off.
 		c.Downloads[i].MotionPhotos = entity.MotionPhotosKeep
 		c.Downloads[i].GainMaps = entity.GainMapsKeep
+		// A download is used whatever its size.
+		c.Downloads[i].Larger = entity.Allowance{}
 		if c.Downloads[i].Command == "" {
 			return nil, fmt.Errorf("error validating config: download task %s has no command", c.Downloads[i].Name)
 		}
